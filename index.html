@@ -1400,6 +1400,9 @@
     // Data dari pemain lain dipakai di innerHTML, jadi karakter HTML dibuang.
     const cleanText = (v) => String(v ?? '').replace(/[<>"'`&\\]/g, '').slice(0, 20);
 
+    // Pengali panjang lintasan: makin besar, makin jauh jarak antar checkpoint.
+    const TRACK_SCALE = 3;
+
     const lobby = {
       myId: 'u_' + Math.random().toString(36).slice(2, 9),
       playerName: 'KAIA_User',
@@ -1998,10 +2001,12 @@
         sun.castShadow = true;
         sun.shadow.mapSize.width = 1024;
         sun.shadow.mapSize.height = 1024;
-        const d = 115;
+        const d = 70;
         sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
         sun.shadow.camera.top = d;  sun.shadow.camera.bottom = -d;
         this.scene.add(sun);
+        this.scene.add(sun.target);
+        this.sun = sun;
 
         if (track.theme.night) {
           this.lightningLight = new THREE.PointLight(0xE0F2FE, 0, 280);
@@ -2011,7 +2016,7 @@
 
         // Ground
         const ground = new THREE.Mesh(
-          new THREE.PlaneGeometry(540, 540),
+          new THREE.PlaneGeometry(300 * TRACK_SCALE, 300 * TRACK_SCALE),
           new THREE.MeshStandardMaterial({ color: track.theme.groundColor, roughness: 0.9 })
         );
         ground.rotation.x = -Math.PI / 2;
@@ -2020,8 +2025,9 @@
         this.scene.add(ground);
 
         // Closed Track Curve
-        const pts = track.waypoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+        const pts = track.waypoints.map(([x, z]) => new THREE.Vector3(x * TRACK_SCALE, 0, z * TRACK_SCALE));
         this.trackCurve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.45);
+        this.trackCurve.arcLengthDivisions = 200 * TRACK_SCALE;
         this.buildRoadMesh(track);
         this.buildEnvironmentProps(track);
         this.buildCheckpointGates(track);
@@ -2046,7 +2052,7 @@
       },
 
       buildRoadMesh(track) {
-        const segments = 260;
+        const segments = 260 * TRACK_SCALE;
         const roadWidth = 16.5; // Wide asphalt so 16+ scaled karts pass comfortably
         const curbWidth = 1.2;
 
@@ -2243,7 +2249,7 @@
       },
 
       buildEnvironmentProps(track) {
-        const samples = 58;
+        const samples = 58 * TRACK_SCALE;
         for (let i = 0; i < samples; i++) {
           const u = i / samples;
           const pt = this.trackCurve.getPointAt(u);
@@ -2255,8 +2261,8 @@
           const pos = pt.clone().addScaledVector(right, side * dist);
 
           let tooClose = false;
-          for (let j = 0; j < 40; j++) {
-            const checkPt = this.trackCurve.getPointAt(j / 40);
+          for (let j = 0; j < 80 * TRACK_SCALE; j++) {
+            const checkPt = this.trackCurve.getPointAt(j / (80 * TRACK_SCALE));
             if (checkPt.distanceTo(pos) < 13) {
               tooClose = true;
               break;
@@ -3081,7 +3087,7 @@
       getClosestTrackU(point) {
         let bestU = 0;
         let bestDist = Infinity;
-        const samples = 140;
+        const samples = 140 * TRACK_SCALE;
         for (let i = 0; i < samples; i++) {
           const u = i / samples;
           const p = this.trackCurve.getPointAt(u);
@@ -3129,13 +3135,13 @@
         ctx.fillRect(0, 0, W, H);
 
         const toMap = (v) => ({
-          x: ((v.x + 110) / 220) * W,
-          y: ((v.z + 94) / 188) * H
+          x: ((v.x / TRACK_SCALE + 110) / 220) * W,
+          y: ((v.z / TRACK_SCALE + 94) / 188) * H
         });
 
         ctx.beginPath();
-        for (let i = 0; i <= 60; i++) {
-          const p = toMap(this.trackCurve.getPointAt((i / 60) % 1));
+        for (let i = 0; i <= 120; i++) {
+          const p = toMap(this.trackCurve.getPointAt((i / 120) % 1));
           if (i === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
@@ -3235,6 +3241,13 @@
 
         const dt = Math.min(this.clock.getDelta(), 0.05);
         const elapsed = this.clock.getElapsedTime();
+
+        if (this.sun && this.pos) {
+          this.sun.position.set(this.pos.x + 45, 80, this.pos.z + 40);
+          this.sun.target.position.copy(this.pos);
+          if (this.rainPoints) this.rainPoints.position.set(this.pos.x, 0, this.pos.z);
+          if (this.lightningLight) this.lightningLight.position.set(this.pos.x, 65, this.pos.z);
+        }
 
         // Storm Rain & Lightning FX (Level 4)
         if (this.rainPoints) {
