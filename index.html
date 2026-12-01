@@ -7,7 +7,7 @@
   <!-- Google Fonts: Plus Jakarta Sans & Fredoka -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Great+Vibes&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <!-- Three.js r128 UMD -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- Firebase Realtime Database: multiplayer lintas device & jaringan -->
@@ -46,7 +46,9 @@
       font-family: 'Plus Jakarta Sans', sans-serif;
       user-select: none;
       -webkit-user-select: none;
+      touch-action: pan-x pan-y;   /* geser boleh, cubit & ketuk ganda tidak */
     }
+    input { font-size: 16px !important; } /* < 16px membuat iOS zoom otomatis */
 
     #game-canvas {
       position: fixed;
@@ -150,18 +152,19 @@
     }
     .modal-pop { animation: slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-    /* Print Certificate Only */
+    /* Cetak sertifikat saja */
     @media print {
+      @page { size: A4 landscape; margin: 0; }
       body * { visibility: hidden !important; }
       #printable-certificate, #printable-certificate * { visibility: visible !important; }
       #printable-certificate {
         position: fixed !important;
         inset: 0 !important;
-        width: 100% !important;
-        height: 100% !important;
-        margin: 0 !important;
-        border: 8px solid #14213D !important;
-        background: #FFFFFF !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        max-width: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
       }
     }
 
@@ -195,10 +198,10 @@
                 KAIA <span class="text-amber-400">RISK KART 3D</span>
               </h1>
               <span id="net-status-pill" class="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-extrabold uppercase tracking-wider">
-                Menghubungkan Room...
+                Menghubungkan...
               </span>
             </div>
-            <p class="text-[11px] sm:text-xs text-slate-300">Masuk ke Room yang sama • Tunggu teman bergabung • Siapa saja bisa klik Start untuk mulai serentak!</p>
+            <p class="text-[11px] sm:text-xs text-slate-300">Tunggu teman bergabung • Siapa saja bisa klik Start untuk mulai serentak!</p>
           </div>
         </div>
 
@@ -231,21 +234,12 @@
               </div>
             </div>
 
-            <!-- Room Code Join Input -->
+            <!-- Daftar pemain -->
             <div class="bg-white p-3 rounded-2xl border border-slate-200 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-extrabold text-navy">🌐 Room Bersama (Tetap)</span>
-                <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Auto-Sync Lintas HP</span>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <div class="w-full px-3 py-2 rounded-xl border-2 border-slate-300 bg-slate-50 font-display font-bold text-navy text-sm tracking-wider flex items-center gap-2">
-                  <span class="text-[10px] font-extrabold text-slate-500 uppercase">Room</span>
-                  <span id="room-code-static">BPR1</span>
-                  <span class="text-[10px] font-bold text-slate-400 ml-auto">tetap untuk semua</span>
-                </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-navy">🌐 Pemain di Server</span>
                 <button onclick="lobby.connectRoom()" title="Sambungkan ulang jika status belum hijau"
-                  class="px-3.5 py-2 rounded-xl bg-navy hover:bg-navy-light text-white font-bold text-xs shrink-0 cursor-pointer">
+                  class="px-3 py-1.5 rounded-xl bg-navy hover:bg-navy-light text-white font-bold text-xs shrink-0 cursor-pointer">
                   Sambung Ulang
                 </button>
               </div>
@@ -253,7 +247,7 @@
               <!-- Live Roster of Joined Players -->
               <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-200">
                 <div class="flex items-center justify-between text-[10px] font-extrabold text-slate-600 uppercase mb-1.5">
-                  <span>Daftar Peserta di Lobby (<span id="room-player-count" class="text-navy">1</span>)</span>
+                  <span>Sudah masuk (<span id="room-player-count" class="text-navy">1</span>)</span>
                   <span id="room-scale-hint" class="text-amber-700">Skala Mobil: 100%</span>
                 </div>
                 <div id="room-roster-list" class="space-y-1 max-h-28 overflow-y-auto text-xs">
@@ -301,10 +295,12 @@
             </div>
           </div>
 
+          <button id="btn-cert" onclick="game.showCertificate()" class="hidden w-full py-2.5 rounded-2xl bg-amber-100 border-2 border-amber-400 text-navy font-extrabold text-sm cursor-pointer">🎓 Lihat Sertifikat Saya</button>
+
           <!-- Start Together CTA Bar -->
           <div class="bg-navy text-white rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-2 border-amber-400/60">
             <div class="text-[11px] space-y-0.5 text-slate-200">
-              <div class="font-extrabold text-amber-400 text-xs">🚦 Siap Balapan Bersama di Room <span id="cta-room-label">BPR1</span>?</div>
+              <div class="font-extrabold text-amber-400 text-xs">🚦 Siap Balapan Bersama?</div>
               <div>Dorong <strong>Joystick Bulat ke Atas</strong> untuk mengegas • Salah jawab membuat mobil melambat (Ban Kempes → Berasap → Terbakar).</div>
             </div>
 
@@ -381,7 +377,7 @@
         <div class="bg-navy/85 backdrop-blur-md text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl border border-white/15 shadow-lg w-48 sm:w-64">
           <div class="flex items-center justify-between text-[9px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
             <span>🏆 Peringkat Balapan</span>
-            <span id="hud-room-tag">ROOM BPR1</span>
+            
           </div>
           <div id="hud-leaderboard-list" class="space-y-0.5 max-h-24 sm:max-h-32 overflow-y-auto text-[10px] sm:text-[11px]">
             <!-- Populated dynamically -->
@@ -410,7 +406,7 @@
     </div>
 
     <!-- Bottom HUD: Circular Analog Joystick (Left) + Nitro & Speedometer (Right) -->
-    <div class="flex items-end justify-between gap-2">
+    <div class="flex flex-row-reverse items-end justify-between gap-2">
       <!-- Round Analog Joystick -->
       <div class="flex flex-col items-center gap-1 pointer-events-auto">
         <div id="joystick-zone" aria-label="Joystick Bulat Gas & Belok">
@@ -426,8 +422,8 @@
       </div>
 
       <!-- Right Side: Active Buffs + Nitro Button + Speedometer -->
-      <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
-        <div class="flex flex-wrap justify-end items-center gap-1.5">
+      <div class="flex flex-col items-start gap-1.5 pointer-events-auto">
+        <div class="flex flex-wrap justify-start items-center gap-1.5">
           <div id="hud-shield-pill" class="hidden px-2.5 py-1 rounded-xl bg-sky-500/95 text-white text-[10px] sm:text-[11px] font-extrabold border border-white/40 shadow-lg items-center gap-1">
             <span>🛡️</span>
             <span id="hud-shield-count">PERISAI (1)</span>
@@ -477,7 +473,48 @@
     </div>
   </div>
 
+  <!-- SERTIFIKAT (logo.png & ttd.png dipakai bila file-nya ada di folder yang sama) -->
+  <div id="cert-overlay" class="fixed inset-0 z-[60] hidden flex-col items-center justify-center gap-3 p-3 bg-navy-dark/95 overflow-auto">
+    <svg id="printable-certificate" viewBox="0 0 1000 695" class="w-full max-w-4xl h-auto bg-white shadow-2xl" font-family="'Plus Jakarta Sans', sans-serif" text-anchor="middle">
+      <rect width="1000" height="695" fill="#FFFFFF"/>
+      <path d="M515 40 L300 380 L560 360 Z" fill="#D28700" opacity="0.06"/>
+      <path d="M650 215 L1000 90 L660 600 Z" fill="#003D7A" opacity="0.05"/>
+      <path d="M0 270 C40 540 260 650 620 695 L0 695 Z" fill="#003D7A"/>
+      <path d="M0 560 C190 475 420 600 620 695 L0 695 Z" fill="#FFFFFF" opacity="0.12"/>
+      <path d="M570 695 C790 665 940 560 1000 400 L1000 695 Z" fill="#D28700"/>
+
+      <g>
+        <g text-anchor="start">
+          <path d="M97 48 L134 34 L112 62 Z" fill="#14437A"/><path d="M97 48 L112 38 L112 62 Z" fill="#D28700"/>
+          <text x="73" y="81" font-size="27" font-weight="800" fill="#14437A">universal<tspan font-weight="400">bpr</tspan></text>
+        </g>
+        <image href="logo.png" x="70" y="30" width="180" height="58" preserveAspectRatio="xMinYMid meet" onload="this.previousElementSibling.remove()" onerror="this.remove()"/>
+      </g>
+      <text x="927" y="77" text-anchor="end" font-size="15" fill="#4B5563" letter-spacing="1">cepat <tspan fill="#D28700">•</tspan> aman <tspan fill="#D28700">•</tspan> peduli</text>
+
+      <text x="500" y="167" font-family="'Great Vibes', cursive" font-size="68" fill="#C8860D">Sertifikat Kehadiran</text>
+      <text x="502" y="224" font-size="17" fill="#111827">Dengan ini diberikan kepada</text>
+      <text id="cert-name" x="502" y="296" font-size="44" font-weight="800" fill="#003D7A">Nama Peserta</text>
+      <text x="502" y="368" font-size="17" fill="#111827">Atas partisipasinya sebagai peserta dalam <tspan font-style="italic">Induction Risk Management</tspan></text>
+      <text id="cert-day" x="502" y="390" font-size="17" fill="#111827"></text>
+
+      <text x="500" y="496" font-size="15" font-weight="800" fill="#003D7A">Bank Universal BPR</text>
+      <text id="cert-date" x="500" y="510" font-size="13" fill="#111827"></text>
+      <image href="ttd.png" x="430" y="515" width="140" height="52" onerror="this.remove()"/>
+      <text x="502" y="585" font-size="15" font-weight="800" fill="#111827" text-decoration="underline">Heri Susanto</text>
+      <text x="502" y="604" font-size="13" fill="#111827">Director</text>
+    </svg>
+    <div class="flex gap-2">
+      <button onclick="window.print()" class="px-4 py-2.5 rounded-xl bg-amber-500 text-navy text-sm font-extrabold cursor-pointer">🖨️ Cetak / Simpan PDF</button>
+      <button onclick="game.closeCertificate()" class="px-4 py-2.5 rounded-xl bg-white text-navy text-sm font-extrabold cursor-pointer">Tutup</button>
+    </div>
+  </div>
+
   <script>
+    // iOS Safari mengabaikan user-scalable=no, jadi gesture cubit ditahan manual
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev =>
+      document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+
     /**
      * =========================================================================
      * 1. RACER COLOR PALETTES (10 DISTINCT COLORS FOR LARGE MULTI-USER ROOMS)
@@ -1425,6 +1462,7 @@
       init() {
         const randNum = Math.floor(10 + Math.random() * 89);
         this.playerName = `KAIA_${randNum}`;
+        try { this.playerName = cleanText(localStorage.getItem('kaia_name')) || this.playerName; } catch (e) {}
         const nameInput = document.getElementById('input-player-name');
         if (nameInput) nameInput.value = this.playerName;
 
@@ -1501,8 +1539,12 @@
           progress: window.game ? window.game.progressU : 0,
           wrongCount: window.game ? window.game.wrongCount : 0,
           finished: window.game ? window.game.passedFinish : false,
-          finishTime: window.game ? window.game.finishTime : 0
+          finishTime: window.game ? window.game.finishTime : 0,
+          ...(window.game ? window.game.resultFields() : {})
         });
+        try { localStorage.setItem('kaia_name', this.playerName); } catch (e) {}
+        const certBtn = document.getElementById('btn-cert');
+        if (certBtn && window.game) certBtn.classList.toggle('hidden', !window.game.allLevelsDone());
         this.renderRoster();
       },
 
@@ -1553,7 +1595,7 @@
           return;
         }
 
-        this.setNetBadge(`Menghubungkan Room ${this.roomCode}...`, false);
+        this.setNetBadge(`Menghubungkan...`, false);
         const fail = (err) => {
           if (epoch !== this.netEpoch) return;
           console.warn('Firebase:', err);
@@ -1586,11 +1628,11 @@
         connRef.on('value', s => {
           this.connected = s.val() === true;
           if (!this.connected) {
-            this.setNetBadge(`Menghubungkan Room ${this.roomCode}...`, false);
+            this.setNetBadge(`Menghubungkan...`, false);
             return;
           }
           this.playersRef.child(this.myId).onDisconnect().remove();
-          this.setNetBadge(`🌐 Terhubung ke Room ${this.roomCode}`, true);
+          this.setNetBadge(`🌐 Terhubung ke Server`, true);
           this.updateLocalProfile();
         });
 
@@ -1631,6 +1673,7 @@
             name: cleanText(data.name),
             lastSeen: Date.now()
           });
+          if (window.game) window.game.recordResult(this.peersMap.get(id));
           if (window.game && window.game.state === 'menu') {
             this.renderRoster();
           } else if (window.game && (window.game.state === 'racing' || window.game.state === 'paused')) {
@@ -1644,7 +1687,7 @@
             const roster = Array.isArray(data.rosterSnapshot)
               ? data.rosterSnapshot.map(p => ({ ...p, id: cleanText(p.id), name: cleanText(p.name) }))
               : null;
-            window.game.beginSynchronizedRace(roster);
+            window.game.beginSynchronizedRace(roster, cleanText(data.raceId));
           }
         }
       },
@@ -1738,7 +1781,7 @@
         audio.init();
         audio.play('click');
         if (!this.isNetHealthy()) {
-          const ok = window.confirm('Belum terhubung ke Room, teman tidak akan ikut balapan.\n\nMulai sendiri sekarang?');
+          const ok = window.confirm('Belum terhubung ke server, teman tidak akan ikut balapan.\n\nMulai sendiri sekarang?');
           if (!ok) return;
         }
         this.updateLocalProfile();
@@ -1749,14 +1792,16 @@
           colorId: p.colorId
         }));
 
+        const raceId = `r${Date.now().toString(36)}${this.myId.slice(-4)}`;
         this.broadcastPacket({
           type: 'start_race',
+          raceId,
           id: this.myId,
           trackId: window.game.selectedTrackId,
           rosterSnapshot: snapshot
         });
 
-        window.game.beginSynchronizedRace(snapshot);
+        window.game.beginSynchronizedRace(snapshot, raceId);
       }
     };
     window.lobby = lobby;
@@ -1883,6 +1928,9 @@
       // Other Racers (Remote Real Users + Optional AI Bots)
       rivals: [],
       lastSyncPush: 0,
+      raceId: '',
+      raceRoster: new Map(),
+      results: new Map(),      // id -> hasil akhir pembalap pada balapan ini
 
       // Keyboard fallback
       keys: { left: false, right: false, gas: false, brake: false },
@@ -2389,6 +2437,9 @@
           }
         }
 
+        this.raceRoster = new Map(fullGrid.map(g => [g.id, g]));
+        this.results = new Map();
+
         // Compute Dynamic Kart Scale based on total racers in the race!
         const dynamicScale = lobby.computeDynamicKartScale(fullGrid.length);
         this.kartScale = dynamicScale;
@@ -2440,6 +2491,9 @@
               basePace: 0.0155 + Math.random() * 0.0042,
               pauseTimer: 0,
               lastCpChecked: -1,
+              score: 0,
+              correct: 0,
+              answered: 0,
               wrongCount: 0,
               finished: false,
               finishTime: 999999,
@@ -2465,7 +2519,7 @@
       syncRemoteRacers(remotePlayers) {
         remotePlayers.forEach(rp => {
           const existing = this.rivals.find(r => r.id === rp.id);
-          if (existing) {
+          if (existing && rp.raceId === this.raceId) {
             existing.targetU = rp.progress || 0;
             existing.wrongCount = rp.wrongCount || 0;
             existing.finished = !!rp.finished;
@@ -2477,8 +2531,9 @@
       /**
        * SYNCHRONIZED RACE START + 3-2-1 COUNTDOWN FOR ALL PLAYERS
        */
-      beginSynchronizedRace(rosterSnapshot) {
+      beginSynchronizedRace(rosterSnapshot, raceId) {
         audio.init();
+        this.raceId = raceId || `solo_${Date.now()}`;
         const track = TRACK_LEVELS.find(t => t.id === this.selectedTrackId) || TRACK_LEVELS[0];
         this.setupGridAndRivals(rosterSnapshot);
 
@@ -2509,7 +2564,6 @@
         hud.classList.add('flex');
 
         document.getElementById('hud-track-name').textContent = `Lvl ${track.id}: ${track.name}`;
-        document.getElementById('hud-room-tag').textContent = `ROOM ${lobby.roomCode}`;
         this.updateConditionUI();
         this.updateHUD();
 
@@ -2522,7 +2576,7 @@
 
         let count = 3;
         cdNum.textContent = '3';
-        cdSub.textContent = `Room ${lobby.roomCode} • Bersiap!`;
+        cdSub.textContent = 'Bersiap!';
         audio.play('beep');
 
         const cdTimer = setInterval(() => {
@@ -2638,7 +2692,11 @@
         this.keys = { left: false, right: false, gas: false, brake: false };
 
         const q = cp.question;
-        const shuffledOpts = q.options.map(o => ({ ...o })).sort(() => Math.random() - 0.5);
+        const shuffledOpts = q.options.map(o => ({ ...o }));
+        for (let i = shuffledOpts.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffledOpts[i], shuffledOpts[j]] = [shuffledOpts[j], shuffledOpts[i]];
+        }
         const letters = ['A', 'B', 'C', 'D'];
 
         const modal = document.getElementById('question-modal');
@@ -2709,8 +2767,8 @@
           this.score += pts;
 
           if (opt.quality === 'best') {
-            this.nitroTimer = 3.2;
-            rewardDesc = `🚀 HADIAH TERBAIK: TURBO BOOST AKTIF + ${pts} Poin! Dorong joystick untuk melesat!`;
+            this.storedNitros += 1;
+            rewardDesc = `🚀 HADIAH TERBAIK: +1 NITRO & +${pts} Poin! Tekan tombol NITRO saat ingin melesat.`;
           } else if (this.shieldCharges < 2) {
             this.shieldCharges += 1;
             rewardDesc = `🛡️ HADIAH: +1 PERISAI KONTROL (Total ${this.shieldCharges} Perisai) + ${pts} Poin!`;
@@ -2925,6 +2983,7 @@
         document.getElementById('hud-speed').textContent = kmh;
         document.getElementById('hud-speed-bar').style.width = `${Math.min(100, (kmh / 180) * 100)}%`;
         document.getElementById('btn-nitro-label').textContent = `NITRO (${this.storedNitros})`;
+        document.getElementById('btn-nitro').classList.toggle('animate-pulse-pop', this.storedNitros > 0);
 
         const shieldPill = document.getElementById('hud-shield-pill');
         const shieldCount = document.getElementById('hud-shield-count');
@@ -2952,8 +3011,127 @@
           progress: this.progressU,
           wrongCount: this.wrongCount,
           finished: this.passedFinish,
-          finishTime: this.finishTime
+          finishTime: this.finishTime,
+          ...this.resultFields()
         });
+      },
+
+      resultFields() {
+        return {
+          raceId: this.raceId,
+          score: this.score,
+          correct: this.answeredLog.filter(a => a.isCorrect).length,
+          answered: this.answeredLog.length
+        };
+      },
+
+      // Bonus kecepatan: 300/200/100/50 menurut urutan masuk finis
+      speedBonus(finishTime) {
+        const order = [...this.results.values()].filter(r => r.finishTime < finishTime).length + 1;
+        return [300, 200, 100][order - 1] || 50;
+      },
+
+      // Bot dihitung hanya saat main sendiri: hasil bot berbeda di tiap device
+      boardEntries() {
+        const all = [...this.raceRoster.values()];
+        const humans = all.filter(g => !g.isBot);
+        return humans.length > 1 ? humans : all;
+      },
+
+      addBotResult(r) {
+        if (!this.boardEntries().some(g => g.id === r.id)) return;
+        r.score += this.speedBonus(r.finishTime) + Math.max(0, (3 - r.wrongCount) * 100);
+        this.results.set(r.id, { score: r.score, correct: r.correct, answered: r.answered, finishTime: r.finishTime });
+        this.renderBoard();
+      },
+
+      recordResult(p) {
+        if (!p.finished || p.raceId !== this.raceId || !this.raceRoster.has(p.id)) return;
+        this.results.set(p.id, {
+          score: Number(p.score) || 0,
+          correct: Number(p.correct) || 0,
+          answered: Number(p.answered) || 0,
+          finishTime: Number(p.finishTime) || 0
+        });
+        this.renderBoard();
+      },
+
+      renderBoard() {
+        const list = document.getElementById('final-board');
+        if (!list || this.state !== 'finished') return;
+        const rows = this.boardEntries().map(g => ({ ...g, result: this.results.get(g.id) }));
+        rows.sort((a, b) => {
+          if (a.result && b.result) return b.result.score - a.result.score || a.result.finishTime - b.result.finishTime;
+          return a.result ? -1 : (b.result ? 1 : 0);
+        });
+        const waiting = rows.filter(r => !r.result && (r.isBot || lobby.peersMap.has(r.id))).length;
+        const myRank = rows.findIndex(r => r.id === lobby.myId) + 1;
+
+        document.getElementById('final-title').textContent =
+          `PERINGKAT #${myRank} DARI ${rows.length} PEMBALAP${waiting ? ' (SEMENTARA)' : '!'}`;
+        document.getElementById('final-emoji').textContent = ['🥇🏆', '🥈🎉', '🥉🎉'][myRank - 1] || '🏁🐦';
+
+        list.innerHTML = rows.map((r, idx) => {
+          const st = RACER_STYLES.find(x => x.id === r.colorId) || RACER_STYLES[0];
+          const self = r.id === lobby.myId;
+          const detail = r.result
+            ? `✔ ${r.result.correct}/${r.result.answered} • ${r.result.finishTime.toFixed(1)}s`
+            : (r.isBot || lobby.peersMap.has(r.id) ? 'Masih balapan…' : 'Keluar');
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl ${self ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-display font-bold text-sm">${r.result ? '#' + (idx + 1) : '–'}</span>
+                <span class="w-3 h-3 rounded-full shrink-0" style="background:${st.cssBg}"></span>
+                <span class="truncate">${r.name}${self ? ' (Kamu)' : ''}</span>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-display font-bold text-sm">${r.result ? r.result.score + ' poin' : ''}</div>
+                <div class="text-[10px] text-slate-500">${detail}</div>
+              </div>
+            </div>`;
+        }).join('');
+      },
+
+      // ---- Progres 4 level & sertifikat (tersimpan di browser per nama pemain) ----
+      loadProgress() {
+        try { return JSON.parse(localStorage.getItem('kaia_progress')) || {}; } catch (e) { return {}; }
+      },
+
+      myProgress() {
+        return this.loadProgress()[lobby.playerName.toLowerCase()] || { levels: [] };
+      },
+
+      allLevelsDone() {
+        return TRACK_LEVELS.every(t => this.myProgress().levels.includes(t.id));
+      },
+
+      markLevelDone(trackId) {
+        const all = this.loadProgress();
+        const key = lobby.playerName.toLowerCase();
+        const p = all[key] || { levels: [] };
+        if (!p.levels.includes(trackId)) p.levels.push(trackId);
+        if (!p.date && TRACK_LEVELS.every(t => p.levels.includes(t.id))) p.date = new Date().toISOString();
+        all[key] = p;
+        try { localStorage.setItem('kaia_progress', JSON.stringify(all)); } catch (e) {}
+      },
+
+      showCertificate() {
+        if (!this.allLevelsDone()) return;
+        const date = new Date(this.myProgress().date || Date.now());
+        const fmt = (opts) => date.toLocaleDateString('id-ID', opts);
+        const short = { day: 'numeric', month: 'long', year: 'numeric' };
+        document.getElementById('cert-name').textContent = lobby.playerName;
+        document.getElementById('cert-day').textContent = `pada ${fmt({ weekday: 'long', ...short })}`;
+        document.getElementById('cert-date').textContent = fmt(short);
+        const o = document.getElementById('cert-overlay');
+        o.classList.remove('hidden');
+        o.classList.add('flex');
+      },
+
+      closeCertificate() {
+        const o = document.getElementById('cert-overlay');
+        o.classList.add('hidden');
+        o.classList.remove('flex');
       },
 
       finishRace() {
@@ -2967,13 +3145,14 @@
 
         audio.play('reward');
         audio.setMood('victory');
-        this.pushRaceTelemetry();
 
-        const standings = this.getStandings();
-        const myRank = standings.findIndex(s => s.isSelf) + 1;
-        const rankBonus = myRank === 1 ? 300 : myRank === 2 ? 200 : myRank === 3 ? 100 : 50;
+        // Skor akhir = poin jawaban + bonus kecepatan + bonus kondisi kart
         const cleanBonus = Math.max(0, (3 - this.wrongCount) * 100);
-        this.score += rankBonus + cleanBonus;
+        this.score += this.speedBonus(this.finishTime) + cleanBonus;
+        this.results.set(lobby.myId, { ...this.resultFields(), finishTime: this.finishTime });
+        this.pushRaceTelemetry();
+        this.markLevelDone(this.selectedTrackId);
+        const doneCount = this.myProgress().levels.length;
 
         const track = TRACK_LEVELS.find(t => t.id === this.selectedTrackId);
         const correctCount = this.answeredLog.filter(a => a.isCorrect).length;
@@ -2990,27 +3169,16 @@
 
         card.innerHTML = `
           <div class="bg-navy text-white px-5 py-4 sm:px-6 sm:py-5 border-b-4 border-amber-500 text-center">
-            <div class="text-3xl sm:text-4xl mb-1">${myRank === 1 ? '🥇🏆' : myRank === 2 ? '🥈🎉' : '🏁🐦'}</div>
-            <h2 class="font-display text-xl sm:text-3xl font-bold text-amber-400">
-              FINIS PERINGKAT #${myRank} DARI ${standings.length} PEMBALAP!
-            </h2>
+            <div id="final-emoji" class="text-3xl sm:text-4xl mb-1">🏁🐦</div>
+            <h2 id="final-title" class="font-display text-xl sm:text-3xl font-bold text-amber-400">FINIS!</h2>
             <p class="text-xs sm:text-sm text-slate-200 mt-1">${track.name} • Waktu Tempuh: ${this.finishTime.toFixed(1)} detik</p>
           </div>
 
           <div class="p-4 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
             <!-- Podium Standings -->
             <div class="bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 space-y-2">
-              <div class="text-xs font-extrabold uppercase tracking-wider text-navy">🏆 Podium Hasil Balapan (Room ${lobby.roomCode}):</div>
-              ${standings.map((s, idx) => `
-                <div class="flex items-center justify-between px-3 py-2 rounded-xl ${s.isSelf ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="font-display font-bold text-sm">#${idx + 1}</span>
-                    <span class="w-3 h-3 rounded-full" style="background:${s.style.cssBg}"></span>
-                    <span>${s.name}</span>
-                  </div>
-                  <span class="font-bold">${s.finished ? `Finis (${s.finishTime.toFixed(1)}s)` : `${Math.round(s.progressU * 100)}%`}</span>
-                </div>
-              `).join('')}
+              <div class="text-xs font-extrabold uppercase tracking-wider text-navy">🏆 Peringkat Akhir (jawaban benar + kecepatan)</div>
+              <div id="final-board" class="space-y-2"></div>
             </div>
 
             <!-- Stats & 5x5 Residual Risk Heatmap -->
@@ -3048,18 +3216,12 @@
               </div>
             </div>
 
-            <!-- Printable Completion Certificate -->
-            <div id="printable-certificate" class="p-4 sm:p-5 rounded-2xl border-2 border-navy bg-gradient-to-br from-amber-50 via-white to-blue-50 text-center space-y-1.5">
-              <div class="text-[10px] font-extrabold uppercase tracking-widest text-amber-700">SERTIFIKAT SIMULASI MANAJEMEN RISIKO BPR</div>
-              <div class="font-display text-lg sm:text-xl font-bold text-navy">${lobby.playerName}</div>
-              <p class="text-[11px] text-slate-600">
-                Telah menyelesaikan lintasan <strong>Level ${track.id}: ${track.name}</strong> (${track.focus}) dengan Peringkat <strong>#${myRank}</strong> dan Skor <strong>${this.score}</strong>.
-              </p>
-              <div class="pt-1">
-                <button onclick="window.print()" class="px-3 py-1 rounded-lg bg-navy text-white text-[10px] font-bold cursor-pointer">
-                  🖨️ Cetak / Simpan PDF Sertifikat
-                </button>
-              </div>
+            <!-- Sertifikat hanya setelah 4 level -->
+            <div class="p-4 rounded-2xl border-2 border-navy bg-amber-50 text-center space-y-2">
+              ${this.allLevelsDone()
+                ? `<div class="text-sm font-extrabold text-navy">🎓 Semua 4 level selesai!</div>
+                   <button onclick="game.showCertificate()" class="px-4 py-2 rounded-xl bg-navy text-white text-xs font-bold cursor-pointer">Lihat Sertifikat</button>`
+                : `<div class="text-xs font-bold text-navy">Level selesai: ${doneCount}/4. Sertifikat terbuka setelah keempat level dilalui.</div>`}
             </div>
 
             <!-- Action Buttons -->
@@ -3082,6 +3244,7 @@
 
         modal.classList.remove('hidden');
         modal.classList.add('flex');
+        this.renderBoard();
       },
 
       getClosestTrackU(point) {
@@ -3192,7 +3355,11 @@
                 if (Math.random() < 0.25) {
                   r.wrongCount = Math.min(3, r.wrongCount + 1);
                   r.basePace *= 0.86;
+                } else {
+                  r.correct += 1;
+                  r.score += Math.random() < 0.7 ? 200 : 120;
                 }
+                r.answered += 1;
               } else {
                 r.progressU += r.basePace * dt;
               }
@@ -3206,6 +3373,7 @@
             r.progressU = 1;
             r.finished = true;
             r.finishTime = (performance.now() - this.raceStartTime) / 1000;
+            if (r.isBot) this.addBotResult(r);
           }
 
           const uClamped = r.progressU % 1;
@@ -3292,7 +3460,7 @@
         }
 
         // Keep rivals moving even while local player reads a checkpoint question
-        if (this.state === 'racing' || this.state === 'paused') {
+        if (this.state === 'racing' || this.state === 'paused' || this.state === 'finished') {
           this.updateRivals(dt, elapsed);
         }
 
