@@ -272,7 +272,7 @@
           <div>
             <div class="flex flex-wrap items-center justify-between gap-1 mb-2">
               <h3 class="font-extrabold text-navy text-xs sm:text-sm uppercase tracking-wide">
-                🗺️ Pilih Peta Sirkuit (4 Level Materi BPR)
+                🗺️ Urutan Level (otomatis 1 → 4)
               </h3>
               <span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
                 1 Garis Checkpoint = 1 Pertanyaan
@@ -284,24 +284,13 @@
             </div>
           </div>
 
-          <!-- Level 3 Optional Pre-Race Control Shield Picker -->
-          <div id="level3-shield-picker" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-emerald-900">🛡️ Bekal Kontrol Level 3 (Pilih Maks. 2 Perisai Awal):</span>
-              <span id="l3-shield-counter" class="text-[11px] font-extrabold text-emerald-700">0/2 Terpilih</span>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" id="l3-shield-options">
-              <!-- Populated by JS -->
-            </div>
-          </div>
-
           <button id="btn-cert" onclick="game.showCertificate()" class="hidden w-full py-2.5 rounded-2xl bg-amber-100 border-2 border-amber-400 text-navy font-extrabold text-sm cursor-pointer">🎓 Lihat Sertifikat Saya</button>
 
           <!-- Start Together CTA Bar -->
           <div class="bg-navy text-white rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-2 border-amber-400/60">
             <div class="text-[11px] space-y-0.5 text-slate-200">
               <div class="font-extrabold text-amber-400 text-xs">🚦 Siap Balapan Bersama?</div>
-              <div>Dorong <strong>Joystick Bulat ke Atas</strong> untuk mengegas • Salah jawab membuat mobil melambat (Ban Kempes → Berasap → Terbakar).</div>
+              <div>Dorong <strong>Joystick Bulat ke Atas</strong> untuk mengegas • Salah jawab merusak mobil (Ban Kempes → Berasap → Terbakar), jawaban benar memperbaiki 1 level.</div>
             </div>
 
             <button onclick="lobby.triggerStartForAll()"
@@ -368,7 +357,7 @@
             <span id="hud-condition-icon" class="text-sm sm:text-base">✨</span>
             <div>
               <div class="text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider opacity-85 leading-none">KONDISI KART</div>
-              <div id="hud-condition-text" class="text-[11px] sm:text-xs font-extrabold leading-tight mt-0.5">PRIMA (0 Salah)</div>
+              <div id="hud-condition-text" class="text-[11px] sm:text-xs font-extrabold leading-tight mt-0.5">PRIMA</div>
             </div>
           </div>
         </div>
@@ -761,16 +750,9 @@
 
     /**
      * =========================================================================
-     * 3. FULL 30-QUESTION BANK ACROSS 4 LEVELS & LEVEL 3 CONTROL CARDS
+     * 3. FULL 30-QUESTION BANK ACROSS 4 LEVELS
      * =========================================================================
      */
-    const LEVEL3_CONTROL_CARDS = [
-      { id: 'emergency_fund', icon: '💰', title: 'Dana Darurat 3x', desc: 'Cadangan likuiditas instan' },
-      { id: 'insurance', icon: '🛡️', title: 'Asuransi Aset', desc: 'Transfer risiko kerugian' },
-      { id: 'budget_rule', icon: '📊', title: 'Aturan 50-30-20', desc: 'Disiplin batas cicilan' },
-      { id: 'ojk_check', icon: '🔍', title: 'Cek Legal & Logis', desc: 'Filter investasi bodong' }
-    ];
-
     const TRACK_LEVELS = [
       {
         id: 1,
@@ -1438,14 +1420,13 @@
     const cleanText = (v) => String(v ?? '').replace(/[<>"'`&\\]/g, '').slice(0, 20);
 
     // Pengali panjang lintasan: makin besar, makin jauh jarak antar checkpoint.
-    const TRACK_SCALE = 3;
+    const TRACK_SCALE = 1.5;
 
     const lobby = {
       myId: 'u_' + Math.random().toString(36).slice(2, 9),
       playerName: 'KAIA_User',
       selectedColorId: 'navy',
       roomCode: STATIC_ROOM_CODE,
-      selectedL3Shields: [],
 
       peersMap: new Map(),     // Pemain lain di room: { id, name, colorId, trackId, progress, wrongCount, finished, finishTime, lastSeen }
       heartbeatTimer: null,
@@ -1467,7 +1448,6 @@
         if (nameInput) nameInput.value = this.playerName;
 
         this.renderColorSwatches();
-        this.renderL3ShieldPicker();
         this.connectRoom(true);
       },
 
@@ -1496,36 +1476,6 @@
         }
       },
 
-      renderL3ShieldPicker() {
-        const box = document.getElementById('l3-shield-options');
-        const counter = document.getElementById('l3-shield-counter');
-        if (!box) return;
-        if (counter) counter.textContent = `${this.selectedL3Shields.length}/2 Terpilih`;
-
-        box.innerHTML = LEVEL3_CONTROL_CARDS.map(c => {
-          const selected = this.selectedL3Shields.includes(c.id);
-          return `
-            <button type="button" onclick="lobby.toggleL3Shield('${c.id}')"
-              class="p-2 rounded-xl border-2 text-left transition-all cursor-pointer ${selected ? 'border-emerald-600 bg-white shadow-sm' : 'border-emerald-200/80 bg-emerald-100/50 opacity-85'}">
-              <div class="text-sm leading-none">${c.icon}</div>
-              <div class="text-[10px] font-extrabold text-navy mt-1 leading-tight">${c.title}</div>
-            </button>
-          `;
-        }).join('');
-      },
-
-      toggleL3Shield(id) {
-        audio.play('click');
-        const idx = this.selectedL3Shields.indexOf(id);
-        if (idx >= 0) {
-          this.selectedL3Shields.splice(idx, 1);
-        } else {
-          if (this.selectedL3Shields.length >= 2) this.selectedL3Shields.shift();
-          this.selectedL3Shields.push(id);
-        }
-        this.renderL3ShieldPicker();
-      },
-
       updateLocalProfile() {
         const inp = document.getElementById('input-player-name');
         this.playerName = cleanText(inp?.value).trim() || 'KAIA_Player';
@@ -1543,6 +1493,7 @@
           ...(window.game ? window.game.resultFields() : {})
         });
         try { localStorage.setItem('kaia_name', this.playerName); } catch (e) {}
+        if (window.game && window.game.scene && window.game.state === 'menu') window.game.syncLevel();
         const certBtn = document.getElementById('btn-cert');
         if (certBtn && window.game) certBtn.classList.toggle('hidden', !window.game.allLevelsDone());
         this.renderRoster();
@@ -1919,6 +1870,7 @@
       shieldCharges: 0,
       wrongCount: 0, // 0=Prima, 1=Ban Kempes (-20%), 2=Mesin Berasap (-35%), 3=Mobil Terbakar (-50%), 4+=Mogok Berat (-65%)
       slipTimer: 0,
+      totalWrong: 0,
 
       // Quiz & Score
       score: 0,
@@ -1949,15 +1901,18 @@
       renderTrackCards() {
         const grid = document.getElementById('track-selector-grid');
         if (!grid) return;
+        const done = lobby.playerName ? this.myProgress().levels : [];
         grid.innerHTML = TRACK_LEVELS.map(t => {
           const active = t.id === this.selectedTrackId;
+          const status = active ? '<span class="text-[11px] font-extrabold text-amber-600">▶ DIMAINKAN</span>'
+            : done.includes(t.id) ? '<span class="text-[11px] font-extrabold text-emerald-600">✓ SELESAI</span>'
+            : '<span class="text-[11px]">🔒</span>';
           return `
-            <div onclick="game.selectTrack(${t.id})"
-              class="cursor-pointer p-3 rounded-2xl border-2 transition-all flex flex-col justify-between ${active ? 'border-amber-500 bg-amber-50/90 shadow-md scale-[1.01]' : 'border-slate-200 bg-white hover:border-navy'}">
+            <div class="p-3 rounded-2xl border-2 flex flex-col justify-between ${active ? 'border-amber-500 bg-amber-50/90 shadow-md' : 'border-slate-200 bg-white opacity-60'}">
               <div>
                 <div class="flex items-center justify-between gap-1 mb-1">
                   <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${t.badgeClass}">${t.badge}</span>
-                  ${active ? '<span class="text-[11px] font-extrabold text-amber-600">✓ DIPILIH</span>' : ''}
+                  ${status}
                 </div>
                 <div class="font-display font-bold text-navy text-sm sm:text-base leading-tight">${t.name}</div>
                 <div class="text-[11px] text-slate-500 font-medium mt-0.5">${t.subtitle}</div>
@@ -1968,19 +1923,23 @@
             </div>
           `;
         }).join('');
+      },
 
-        const l3Box = document.getElementById('level3-shield-picker');
-        if (l3Box) {
-          l3Box.classList.toggle('hidden', this.selectedTrackId !== 3);
+      // Di lobby, level mengikuti progres: level pertama yang belum selesai
+      syncLevel() {
+        const done = this.myProgress().levels;
+        const next = TRACK_LEVELS.find(t => !done.includes(t.id));
+        if (next && next.id !== this.selectedTrackId) {
+          this.selectedTrackId = next.id;
+          this.loadTrack(next.id, true);
         }
+        this.renderTrackCards();
       },
 
       selectTrack(id) {
-        audio.play('click');
         this.selectedTrackId = id;
         this.renderTrackCards();
         this.loadTrack(id, true);
-        lobby.updateLocalProfile();
       },
 
       updateAdaptiveCameraLens() {
@@ -2495,6 +2454,7 @@
               correct: 0,
               answered: 0,
               wrongCount: 0,
+              totalWrong: 0,
               finished: false,
               finishTime: 999999,
               targetLane: colOffset
@@ -2546,9 +2506,9 @@
 
         this.nitroTimer = 0;
         this.storedNitros = 0;
-        // Apply Level 3 chosen Control Shields if on Level 3
-        this.shieldCharges = (track.id === 3) ? lobby.selectedL3Shields.length : 0;
+        this.shieldCharges = 0;
         this.wrongCount = 0;
+        this.totalWrong = 0;
         this.slipTimer = 0;
         this.score = 0;
         this.answeredLog = [];
@@ -2777,6 +2737,11 @@
             rewardDesc = `⚡ HADIAH: +1 CADANGAN NITRO & +${pts} Poin!`;
           }
 
+          if (this.wrongCount > 0) {
+            this.wrongCount -= 1;
+            rewardDesc += ' 🔧 Kerusakan kart membaik 1 level!';
+          }
+
           headerBg = 'bg-emerald-600';
           outcomeTitle = opt.quality === 'best' ? 'JAWABAN SANGAT TEPAT! ★' : 'JAWABAN CUKUP BAIK! 👍';
           outcomeBadge = `${opt.strategy} • ${opt.term}`;
@@ -2791,6 +2756,7 @@
             rewardDesc = '🛡️ Untung KAIA punya Perisai Kontrol! Mobil aman dari kerusakan dan tetap melaju normal.';
           } else {
             this.wrongCount += 1;
+            this.totalWrong += 1;
 
             if (this.wrongCount === 1) {
               audio.play('flat_tire');
@@ -2881,7 +2847,7 @@
         if (this.wrongCount === 0) {
           badge.className = 'bg-emerald-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
           icon.textContent = '✨';
-          text.textContent = 'PRIMA (0 Salah)';
+          text.textContent = 'PRIMA';
         } else if (this.wrongCount === 1) {
           badge.className = 'bg-amber-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
           icon.textContent = '🛞';
@@ -3040,7 +3006,7 @@
 
       addBotResult(r) {
         if (!this.boardEntries().some(g => g.id === r.id)) return;
-        r.score += this.speedBonus(r.finishTime) + Math.max(0, (3 - r.wrongCount) * 100);
+        r.score += this.speedBonus(r.finishTime) + Math.max(0, (3 - r.totalWrong) * 100);
         this.results.set(r.id, { score: r.score, correct: r.correct, answered: r.answered, finishTime: r.finishTime });
         this.renderBoard();
       },
@@ -3147,7 +3113,7 @@
         audio.setMood('victory');
 
         // Skor akhir = poin jawaban + bonus kecepatan + bonus kondisi kart
-        const cleanBonus = Math.max(0, (3 - this.wrongCount) * 100);
+        const cleanBonus = Math.max(0, (3 - this.totalWrong) * 100);
         this.score += this.speedBonus(this.finishTime) + cleanBonus;
         this.results.set(lobby.myId, { ...this.resultFields(), finishTime: this.finishTime });
         this.pushRaceTelemetry();
@@ -3162,7 +3128,7 @@
         const fatalCount = this.answeredLog.filter(a => a.quality === 'fatal').length;
         const poorCount = this.answeredLog.filter(a => a.quality === 'poor').length;
         const impactScore = Math.min(5, Math.max(1, 1 + fatalCount * 2 + (poorCount > 1 ? 1 : 0)));
-        const likelihoodScore = Math.min(5, Math.max(1, 1 + this.wrongCount));
+        const likelihoodScore = Math.min(5, Math.max(1, 1 + this.totalWrong));
 
         const modal = document.getElementById('finish-modal');
         const card = document.getElementById('finish-modal-card');
@@ -3226,13 +3192,9 @@
 
             <!-- Action Buttons -->
             <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
-              <button onclick="lobby.triggerStartForAll()"
-                class="btn-arcade flex-1 py-3 rounded-2xl bg-slate-200 text-navy font-display font-bold text-sm cursor-pointer">
-                ↻ Balap Ulang Bersama
-              </button>
               <button onclick="game.selectTrack(${nextTrackId}); lobby.triggerStartForAll();"
                 class="btn-arcade flex-1 py-3 rounded-2xl bg-amber-500 text-navy font-display font-bold text-sm cursor-pointer">
-                Lanjut Level ${nextTrackId} Bersama →
+                ${this.selectedTrackId < 4 ? `Lanjut Level ${nextTrackId} Bersama →` : 'Main Lagi dari Level 1 →'}
               </button>
               <button onclick="game.returnToMenu()"
                 class="btn-arcade py-3 px-5 rounded-2xl bg-navy text-white font-display font-bold text-sm cursor-pointer">
@@ -3353,9 +3315,16 @@
                 r.lastCpChecked = cpIdx;
                 r.pauseTimer = 1.2 + Math.random() * 1.4;
                 if (Math.random() < 0.25) {
-                  r.wrongCount = Math.min(3, r.wrongCount + 1);
-                  r.basePace *= 0.86;
+                  r.totalWrong += 1;
+                  if (r.wrongCount < 3) {
+                    r.wrongCount += 1;
+                    r.basePace *= 0.86;
+                  }
                 } else {
+                  if (r.wrongCount > 0) {
+                    r.wrongCount -= 1;
+                    r.basePace /= 0.86;
+                  }
                   r.correct += 1;
                   r.score += Math.random() < 0.7 ? 200 : 120;
                 }
