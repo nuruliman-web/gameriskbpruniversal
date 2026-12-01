@@ -50,30 +50,14 @@
       overflow-x: hidden;
     }
 
-    @keyframes floatSlow {
-      0%, 100% { transform: translateY(0px); }
-      50% { transform: translateY(-6px); }
-    }
-
     @keyframes floatUpFade {
       0% { opacity: 1; transform: translateY(0) scale(1); }
       100% { opacity: 0; transform: translateY(-28px) scale(1.15); }
     }
 
     @keyframes popIn {
-      0% { opacity: 0; transform: perspective(1200px) rotateX(-24deg) translateY(26px) scale(.95); }
-      100% { opacity: 1; transform: perspective(1200px) rotateX(0) translateY(0) scale(1); }
-    }
-
-    @keyframes confettiFall {
-      0% { transform: translate3d(0,-20px,0) rotateX(0) rotateZ(0); opacity: 1; }
-      100% { transform: translate3d(var(--dx), 105vh, 0) rotateX(720deg) rotateZ(540deg); opacity: .9; }
-    }
-
-    @keyframes shake3d {
-      0%,100% { transform: none; }
-      25% { transform: perspective(800px) rotateY(5deg) translateX(-6px); }
-      75% { transform: perspective(800px) rotateY(-5deg) translateX(6px); }
+      0% { opacity: 0; transform: translateY(8px); }
+      100% { opacity: 1; transform: none; }
     }
 
     @keyframes bubblePop {
@@ -91,28 +75,15 @@
     .btn-3d:hover { box-shadow: 0 4px 0 #14213D; }
     .btn-3d:active { transform: translateY(4px); box-shadow: 0 0 0 #14213D; }
 
-    .card-3d { transition: transform .35s, box-shadow .35s; transform-style: preserve-3d; }
-    @media (hover: hover) {
-      .card-3d:hover { transform: perspective(900px) rotateX(4deg) rotateY(-3deg) translateY(-5px); }
-    }
+    .card-3d { transition: box-shadow .2s, border-color .2s; }
 
-    .animate-float { animation: floatSlow 3.5s ease-in-out infinite; }
     .delta-badge { animation: floatUpFade 1.6s ease-out forwards; }
     .modal-enter { animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .shake-3d { animation: shake3d .4s ease-in-out 2; }
     .raka-bubble { animation: bubblePop .25s ease-out forwards; }
     .narration-box { animation: narrIn .35s ease-out forwards; }
     .caret::after { content: '▍'; margin-left: 2px; animation: typeCaret .8s step-end infinite; }
 
-    .confetti {
-      position: fixed;
-      top: 0;
-      width: 10px;
-      height: 14px;
-      z-index: 70;
-      pointer-events: none;
-      animation: confettiFall 2.2s cubic-bezier(.2,.6,.4,1) forwards;
-    }
+    @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } .delta-badge { animation-duration: 1.6s !important; } }
 
     /* 3D Viewport & Projected Overlay Styles */
     #three-viewport {
@@ -367,8 +338,6 @@
       floodMesh: null,
       floodBaseY: [],
       debrisMeshes: [],
-      lightningLight: null,
-      lightningFlash: 0,
 
       // Camera Orbit & Cinematic Zoom
       camMode: 'follow', // 'follow' | 'top'
@@ -426,6 +395,7 @@
           this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
         }
         if (this.scene) {
+          if (this.scene.background && this.scene.background.isTexture) this.scene.background.dispose();
           this.scene.traverse(o => {
             if (o.geometry) o.geometry.dispose();
             [].concat(o.material || []).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
@@ -512,8 +482,16 @@
 
         // Scene & Fog
         this.scene = new THREE.Scene();
-        const bgColors = { 1: 0x64748B, 2: 0xCBD5E1, 3: 0xFDE68A, 4: 0x090D16 };
-        this.scene.background = new THREE.Color(bgColors[level.id] || 0x1E293B);
+        const bgColors = { 1: 0x94A3B8, 2: 0xCBD5E1, 3: 0xFDBA74, 4: 0x111C33 };
+        const skyTop = { 1: '#475569', 2: '#94A3B8', 3: '#6366F1', 4: '#020617' };
+        const sky = document.createElement('canvas');
+        sky.width = 2; sky.height = 256;
+        const sctx = sky.getContext('2d');
+        const grad = sctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, skyTop[level.id]);
+        grad.addColorStop(0.75, '#' + bgColors[level.id].toString(16).padStart(6, '0'));
+        sctx.fillStyle = grad; sctx.fillRect(0, 0, 2, 256);
+        this.scene.background = new THREE.CanvasTexture(sky);
         this.scene.fog = new THREE.FogExp2(bgColors[level.id] || 0x1E293B, level.id === 4 ? 0.022 : 0.014);
 
         // Camera
@@ -536,7 +514,9 @@
         this.rakaPos = startWorld.clone();
         this.rakaTarget = startWorld.clone();
         this.rakaGroup.position.copy(startWorld);
-        this.camTarget = new THREE.Vector3(startWorld.x, 1.8, startWorld.z);
+        this.camTarget = new THREE.Vector3(startWorld.x * 0.9, 1.8, startWorld.z * 0.85);
+        this.camera.position.set(this.camTarget.x, this.camTarget.y + this.camDist * Math.cos(this.camPolar), this.camTarget.z + this.camDist * Math.sin(this.camPolar));
+        this.camera.lookAt(this.camTarget);
 
         // Build 3D Walk Path Line
         const pathGeo = new THREE.BufferGeometry().setFromPoints([
@@ -568,18 +548,20 @@
         const hemi = new THREE.HemisphereLight(
           levelId === 4 ? 0x38BDF8 : 0xFFFFFF,
           levelId === 4 ? 0x0F172A : 0x475569,
-          levelId === 4 ? 0.55 : 0.9
+          levelId === 4 ? 0.55 : 0.58
         );
         this.scene.add(hemi);
 
         const dirLight = new THREE.DirectionalLight(
           levelId === 3 ? 0xFDBA74 : levelId === 4 ? 0x7DD3FC : 0xFFFBEB,
-          levelId === 4 ? 0.65 : 1.05
+          levelId === 4 ? 0.65 : 0.72
         );
         dirLight.position.set(14, 24, 16);
         dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 1024;
-        dirLight.shadow.mapSize.height = 1024;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.bias = -0.0004;
+        dirLight.shadow.normalBias = 0.03;
         dirLight.shadow.camera.near = 2;
         dirLight.shadow.camera.far = 65;
         const d = 22;
@@ -589,15 +571,140 @@
         dirLight.shadow.camera.bottom = -d;
         this.scene.add(dirLight);
 
-        if (levelId === 4) {
-          this.lightningLight = new THREE.PointLight(0xE0F2FE, 0, 80);
-          this.lightningLight.position.set(0, 22, -5);
-          this.scene.add(this.lightningLight);
+        const fill = new THREE.DirectionalLight(levelId === 4 ? 0x1D4ED8 : 0xBFDBFE, 0.3);
+        fill.position.set(-16, 10, -8);
+        this.scene.add(fill);
+      },
+
+      roundedGeo(w, h, d) {
+        const r = Math.min(0.12, w / 5, h / 5, d / 5);
+        if (r < 0.04) return new THREE.BoxGeometry(w, h, d); // lantai & benda tipis tetap kotak
+        const x = w / 2 - r, y = h / 2 - r;
+        const shape = new THREE.Shape();
+        shape.moveTo(-x, -y); shape.lineTo(x, -y); shape.lineTo(x, y); shape.lineTo(-x, y);
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: d - 2 * r, bevelThickness: r, bevelSize: r, bevelSegments: 3 });
+        geo.center();
+        return geo;
+      },
+
+      part(geo, color, x = 0, y = 0, z = 0, parent = null, opts = {}) {
+        const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...opts }));
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        (parent || this.scene).add(m);
+        return m;
+      },
+
+      // Kapsul membulat (r128 belum punya CapsuleGeometry): dari y=0 sampai y=len
+      capsule(rTop, rBot, len) {
+        const pts = [];
+        for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.cos(a) * rBot), Math.sin(a) * rBot)); }
+        for (let i = 0; i <= 6; i++) { const a = (i / 6) * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(0.001, Math.cos(a) * rTop), len + Math.sin(a) * rTop)); }
+        return new THREE.LatheGeometry(pts, 18);
+      },
+
+      // Satu model manusia untuk karakter pemain dan figuran
+      makeHuman(look) {
+        const g = new THREE.Group();
+        const ball = (r) => new THREE.SphereGeometry(r, 18, 14);
+        const skirt = look.bottom === 'skirt';
+
+        const torso = this.part(this.capsule(0.4, 0.32, 0.62), look.shirt, 0, 1.32, 0, g);
+        torso.scale.z = 0.7;
+        this.part(new THREE.CylinderGeometry(0.13, 0.14, 0.24, 14), look.skin, 0, 2.33, 0, g);
+        if (look.gender === 'P') this.part(ball(0.06), look.accent, 0.13, 1.98, 0.27, g);
+        else this.part(this.roundedGeo(0.15, 0.62, 0.06), look.accent, 0, 1.84, 0.27, g);
+        [-1, 1].forEach(side => {
+          const collar = this.part(this.roundedGeo(0.24, 0.11, 0.06), 0xF8FAFC, side * 0.13, 2.19, 0.23, g);
+          collar.rotation.z = side * 0.45;
+        });
+
+        const head = new THREE.Group();
+        head.position.y = 2.8;
+        g.add(head);
+        this.part(ball(0.46), look.skin, 0, 0, 0, head).scale.set(1, 1.04, 0.96);
+        const eyeGeo = ball(0.058), browGeo = this.roundedGeo(0.15, 0.035, 0.04);
+        [-1, 1].forEach(side => {
+          this.part(eyeGeo, 0x0F172A, side * 0.16, 0.01, 0.42, head, { roughness: 0.2 });
+          this.part(browGeo, 0x3F2A1D, side * 0.16, 0.13, 0.43, head);
+          if (look.hair !== 'hijab') this.part(ball(0.09), look.skin, side * 0.45, -0.01, 0, head);
+        });
+        this.part(ball(0.05), look.skin, 0, -0.09, 0.44, head);
+        this.part(new THREE.TorusGeometry(0.09, 0.016, 8, 16, Math.PI), 0x9F1239, 0, -0.17, 0.41, head).rotation.z = Math.PI;
+
+        const hairOpts = { roughness: 0.75, side: THREE.DoubleSide };
+        if (look.hair === 'hijab') {
+          // selubung terbuka di depan wajah + penutup dahi
+          const open = 0.9;
+          this.part(new THREE.SphereGeometry(0.54, 28, 20, Math.PI / 2 + open, Math.PI * 2 - open * 2), look.hairColor, 0, 0.01, -0.01, head, hairOpts);
+          this.part(new THREE.SphereGeometry(0.545, 28, 10, 0, Math.PI * 2, 0, Math.PI * 0.27), look.hairColor, 0, 0.01, -0.01, head, hairOpts);
+          this.part(new THREE.CylinderGeometry(0.34, 0.56, 0.6, 22, 1, true), look.hairColor, 0, 2.18, 0, g, hairOpts).scale.z = 0.85;
+        } else {
+          const cap = this.part(new THREE.SphereGeometry(0.495, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), look.hairColor, 0, 0.03, -0.02, head, hairOpts);
+          cap.rotation.x = -0.42;
+          if (look.hair === 'long') this.part(this.capsule(0.36, 0.28, 0.55), look.hairColor, 0, -0.65, -0.26, head, hairOpts).scale.z = 0.5;
+          else this.part(ball(0.2), look.hairColor, 0.08, 0.38, 0.2, head, hairOpts).scale.set(1.6, 0.6, 1);
         }
+
+        const legGeo = this.capsule(0.15, 0.12, 0.88);
+        legGeo.translate(0, -0.96, 0);
+        const shoeGeo = ball(0.17);
+        const [legL, legR] = [-0.19, 0.19].map(x => {
+          const leg = new THREE.Group();
+          leg.position.set(x, 1.2, 0);
+          this.part(legGeo, skirt ? look.skin : look.bottomColor, 0, 0, 0, leg);
+          this.part(shoeGeo, 0x111827, 0, -1.07, 0.07, leg, { roughness: 0.35 }).scale.set(0.95, 0.65, 1.45);
+          g.add(leg);
+          return leg;
+        });
+        if (skirt) this.part(new THREE.CylinderGeometry(0.34, 0.47, 0.72, 22), look.bottomColor, 0, 1.08, 0, g).scale.z = 0.78;
+        else this.part(this.capsule(0.32, 0.3, 0.1), look.bottomColor, 0, 1.15, 0, g).scale.z = 0.7;
+
+        const armGeo = this.capsule(0.12, 0.095, 0.68);
+        armGeo.translate(0, -0.72, 0);
+        const [armL, armR] = [-1, 1].map(side => {
+          const arm = new THREE.Group();
+          arm.position.set(side * 0.48, 2.1, 0);
+          arm.rotation.z = side * 0.1;
+          this.part(armGeo, look.shirt, 0, 0, 0, arm);
+          this.part(ball(0.105), look.skin, 0, -0.88, 0, arm);
+          g.add(arm);
+          return arm;
+        });
+
+        return { group: g, legL, legR, armL, armR, head };
+      },
+
+      npcLook(color) {
+        const i = (this.npcCount = (this.npcCount || 0) + 1);
+        const hair = ['short', 'long', 'hijab'][i % 3];
+        return {
+          gender: hair === 'short' ? 'L' : 'P', hair, shirt: color, accent: 0xF8FAFC,
+          hairColor: hair === 'hijab' ? [0x334155, 0x7C2D12, 0x0F766E][i % 3] : 0x1C1917,
+          skin: [0xFDBA74, 0xD9A066, 0xFCD5B5][i % 3], bottom: 'pants', bottomColor: 0x334155
+        };
+      },
+
+      makeCar(color) {
+        const car = new THREE.Group();
+        this.part(this.roundedGeo(2.7, 0.7, 1.35), color, 0, 0.62, 0, car, { roughness: 0.3, metalness: 0.2 });
+        this.part(this.roundedGeo(1.45, 0.62, 1.2), 0xBAE6FD, -0.15, 1.22, 0, car, { roughness: 0.15, metalness: 0.3 });
+        this.part(this.roundedGeo(1.3, 0.12, 1.24), color, -0.15, 1.56, 0, car);
+        const wheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 20);
+        const hubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.26, 14);
+        [[-0.85, -0.66], [0.85, -0.66], [-0.85, 0.66], [0.85, 0.66]].forEach(([x, z]) => {
+          this.part(wheelGeo, 0x111827, x, 0.33, z, car).rotation.x = Math.PI / 2;
+          this.part(hubGeo, 0xCBD5E1, x, 0.33, z, car, { metalness: 0.5 }).rotation.x = Math.PI / 2;
+        });
+        [-0.42, 0.42].forEach(z => {
+          this.part(this.roundedGeo(0.1, 0.18, 0.3), 0xFEF9C3, 1.36, 0.66, z, car, { emissive: 0xFDE68A, emissiveIntensity: 0.6 });
+          this.part(this.roundedGeo(0.1, 0.18, 0.3), 0xEF4444, -1.36, 0.66, z, car, { emissive: 0x991B1B, emissiveIntensity: 0.5 });
+        });
+        return car;
       },
 
       makeBox(w, h, d, color, x, y, z, opts = {}) {
-        const geo = new THREE.BoxGeometry(w, h, d);
+        const geo = this.roundedGeo(w, h, d);
         const mat = new THREE.MeshStandardMaterial({
           color,
           roughness: opts.roughness ?? 0.65,
@@ -631,12 +738,8 @@
       },
 
       addPerson(x, z, color, rotY = 0) {
-        const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1.4, 10), new THREE.MeshStandardMaterial({ color }));
-        body.position.y = 0.8; body.castShadow = true;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFCD34D }));
-        head.position.y = 1.8;
-        g.add(body, head);
+        const g = this.makeHuman(this.npcLook(color)).group;
+        g.scale.setScalar(0.88);
         g.position.set(x, 0, z);
         g.rotation.y = rotY;
         this.scene.add(g);
@@ -645,17 +748,19 @@
 
       addMotor(x, z, color = 0x1D4ED8, rotY = 0) {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.45), new THREE.MeshStandardMaterial({ color }));
-        body.position.y = 0.75;
-        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.15, 0.4), new THREE.MeshStandardMaterial({ color: 0x0F172A }));
-        seat.position.set(-0.2, 1.05, 0);
-        const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.2, 16);
-        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
-        const w1 = new THREE.Mesh(wheelGeo, wheelMat); w1.rotation.x = Math.PI / 2; w1.position.set(0.7, 0.38, 0);
-        const w2 = new THREE.Mesh(wheelGeo, wheelMat); w2.rotation.x = Math.PI / 2; w2.position.set(-0.7, 0.38, 0);
-        g.add(body, seat, w1, w2);
+        const paint = { roughness: 0.3, metalness: 0.25 };
+        this.part(this.roundedGeo(1.2, 0.42, 0.42), color, -0.05, 0.72, 0, g, paint);
+        this.part(this.roundedGeo(0.78, 0.16, 0.36), 0x0F172A, -0.28, 1.0, 0, g);
+        this.part(this.roundedGeo(0.26, 0.72, 0.44), color, 0.62, 0.86, 0, g, paint).rotation.z = 0.3;
+        this.part(new THREE.CylinderGeometry(0.045, 0.045, 0.72, 10), 0x334155, 0.5, 1.3, 0, g).rotation.x = Math.PI / 2;
+        this.part(new THREE.SphereGeometry(0.11, 14, 10), 0xFEF9C3, 0.74, 1.12, 0, g, { emissive: 0xFDE68A, emissiveIntensity: 0.6 });
+        const tire = new THREE.TorusGeometry(0.29, 0.11, 12, 24);
+        const hub = new THREE.CylinderGeometry(0.12, 0.12, 0.2, 14);
+        [-0.72, 0.76].forEach(wx => {
+          this.part(tire, 0x111827, wx, 0.4, 0, g);
+          this.part(hub, 0xCBD5E1, wx, 0.4, 0, g, { metalness: 0.5 }).rotation.x = Math.PI / 2;
+        });
         g.position.set(x, 0, z); g.rotation.y = rotY;
-        g.traverse(m => { if (m.isMesh) m.castShadow = true; });
         this.scene.add(g);
         return g;
       },
@@ -673,7 +778,7 @@
       buildLevel1() {
         // Ground & zones
         this.makeBox(38, 0.8, 24, 0x4D7C0F, 0, -0.4, 0, { castShadow: false });
-        this.makeBox(36, 0.1, 11, 0x84CC16, 0, 0.02, -4.5, { castShadow: false });          // halaman utara
+        this.makeBox(36, 0.1, 11, 0x65A30D, 0, 0.02, -4.5, { castShadow: false });          // halaman utara
         this.makeBox(36, 0.18, 1.9, 0xCBD5E1, 0, 0.09, 2.1, { castShadow: false });          // trotoar utara
         this.makeBox(36, 0.12, 4.7, 0x1F2937, 0, 0.06, 5.35, { castShadow: false });         // jalan raya
         this.makeBox(36, 0.18, 1.1, 0xCBD5E1, 0, 0.09, 8.25, { castShadow: false });         // trotoar selatan
@@ -734,14 +839,10 @@
         // Kendaraan di jalan raya (bahaya nyata!)
         const carColors = [0xEF4444, 0x0EA5E9, 0xFACC15];
         carColors.forEach((col, idx) => {
-          const car = new THREE.Group();
-          const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 1.3), new THREE.MeshStandardMaterial({ color: col }));
-          body.position.y = 0.55; body.castShadow = true;
-          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.15), new THREE.MeshStandardMaterial({ color: 0xE0F2FE }));
-          cabin.position.set(-0.1, 1.15, 0);
-          car.add(body, cabin);
+          const car = this.makeCar(col);
           const dir = idx === 1 ? -1 : 1;
           car.position.set(-16 + idx * 11, 0.1, dir > 0 ? 4.2 : 6.5);
+          if (dir < 0) car.rotation.y = Math.PI;
           this.scene.add(car);
           this.cars.push({ mesh: car, dir, speed: 5.2 + idx * 1.3 });
         });
@@ -765,7 +866,7 @@
       // --- LEVEL 2: Kantor BPR (meja kerja, teller, arsip, parkiran) ---
       buildLevel2() {
         this.makeBox(38, 0.8, 24, 0xCBD5E1, 0, -0.4, 0, { castShadow: false });
-        this.makeBox(36, 0.08, 16, 0xE2E8F0, 0, 0.04, -2, { castShadow: false });            // lantai kantor
+        this.makeBox(36, 0.08, 16, 0xCBD5E1, 0, 0.04, -2, { castShadow: false });            // lantai kantor
         this.makeBox(36, 6.2, 0.5, 0xF8FAFC, 0, 3.1, -10.3);
         this.makeBox(0.5, 6.2, 16, 0xF1F5F9, -17.8, 3.1, -2);
         this.makeBox(12, 1.3, 0.3, 0x14213D, 0, 4.8, -10);
@@ -920,29 +1021,12 @@
         this.scene.add(this.rainPoints);
       },
 
-      emojiSprite(emoji, size = 1.6) {
-        const c = document.createElement('canvas');
-        c.width = c.height = 128;
-        const ctx = c.getContext('2d');
-        ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
-        ctx.lineWidth = 8; ctx.strokeStyle = '#14213D'; ctx.stroke();
-        ctx.font = '64px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(emoji, 64, 70);
-        const tex = new THREE.CanvasTexture(c);
-        const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-        spr.scale.set(size, size, 1);
-        spr.renderOrder = 5;
-        return spr;
-      },
-
       addTree(x, z, s = 1) {
         const trunk = this.makeBox(0.35 * s, 1.4 * s, 0.35 * s, 0x78350F, x, 0.7 * s, z);
-        const leaf = new THREE.Mesh(new THREE.ConeGeometry(1.1 * s, 2.4 * s, 8), new THREE.MeshStandardMaterial({ color: 0x15803D, roughness: 0.8 }));
-        leaf.position.set(x, 2.5 * s, z); leaf.castShadow = true;
-        this.scene.add(leaf);
-        return [trunk, leaf];
+        [[0, 2.15, 0, 0.95, 0x15803D], [0.45, 2.7, 0.15, 0.68, 0x16A34A], [-0.4, 2.75, -0.2, 0.6, 0x22C55E]].forEach(([dx, dy, dz, r, col]) => {
+          this.part(new THREE.SphereGeometry(r * s, 16, 12), col, x + dx * s, dy * s, z + dz * s, null, { roughness: 0.85 });
+        });
+        return trunk;
       },
 
       addLamp(x, z) {
@@ -954,15 +1038,11 @@
       },
 
       addWalker(color, path, speed) {
-        const g = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1.4, 10), new THREE.MeshStandardMaterial({ color }));
-        body.position.y = 0.8; body.castShadow = true;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFCD34D }));
-        head.position.y = 1.8;
-        g.add(body, head);
-        g.position.set(path[0][0], 0, path[0][1]);
-        this.scene.add(g);
-        this.walkers.push({ mesh: g, path, speed, t: Math.random() });
+        const h = this.makeHuman(this.npcLook(color));
+        h.group.scale.setScalar(0.88);
+        h.group.position.set(path[0][0], 0, path[0][1]);
+        this.scene.add(h.group);
+        this.walkers.push({ mesh: h.group, parts: h, path, speed, t: Math.random() });
       },
 
       buildScenery(levelId) {
@@ -992,7 +1072,7 @@
           1: [[0.0, 44.7], [43.8, 13.2], [76.6, 18.4], [89.1, 62.1]],
           2: [[3.1, 44.7], [65.6, 7.9], [98.4, 52.6], [34.4, 95.3]],
           3: [[1.6, 44.7], [37.5, 2.6], [93.8, 13.2], [56.2, 96.3]],
-          4: [[3.1, 60.5], [43.8, 5.3], [71.9, 34.2], [78.1, 86.8]]
+          4: [[3.1, 78], [43.8, 5.3], [71.9, 34.2], [78.1, 86.8]]
         }[levelId] || [];
         const taken = app.state.tipsTaken || [];
         spots.forEach(([px, py], i) => {
@@ -1031,107 +1111,146 @@
         if (mode === 'auto') { this.keys = {}; this.joy = { x: 0, z: 0 }; }
       },
 
-      buildRaka() {
-        const ch = app.character();
+      // Maskot universalbpr: burung biru, dada jingga, topi biru tua
+      makeMascot() {
         const g = new THREE.Group();
+        const rig = new THREE.Group();            // semua badan (untuk lompat & goyang)
+        g.add(rig);
+        const BLUE = 0x3B93E8, NAVY = 0x1B2F6E, LEG = 0x8A7560;
+        const soft = { roughness: 0.55 };
+        const ball = new THREE.SphereGeometry(1, 24, 18);
+        const blob = (color, sx, sy, sz, x, y, z, parent, opts = soft) => {
+          const m = this.part(ball, color, x, y, z, parent, opts);
+          m.scale.set(sx, sy, sz);
+          return m;
+        };
+        const canvasTex = (w, h, draw) => {
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          draw(c.getContext('2d'));
+          const t = new THREE.CanvasTexture(c);
+          t.anisotropy = 4;
+          return t;
+        };
+        const oval = (ctx, x, y, rx, ry, color) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+        };
 
-        // Torso (kemeja sesuai karakter)
-        const torso = new THREE.Mesh(
-          new THREE.BoxGeometry(0.95, 1.25, 0.55),
-          new THREE.MeshStandardMaterial({ color: ch.shirt, roughness: 0.5 })
-        );
-        torso.position.y = 1.65;
-        torso.castShadow = true;
-        g.add(torso);
+        // Badan: warna dilukis di tekstur. Bagian depan (+z) ada di x = 256
+        const skin = canvasTex(1024, 512, ctx => {
+          ctx.fillStyle = '#3B93E8'; ctx.fillRect(0, 0, 1024, 512);
+          oval(ctx, 180, 212, 50, 17, '#1F5FB8');   // garis mata
+          oval(ctx, 332, 212, 50, 17, '#1F5FB8');
+          oval(ctx, 256, 290, 140, 62, '#F7981D');  // dada jingga
+          [[352, 28, '#1B2F6E'], [380, 18, '#3B6FD0'], [398, 30, '#1B2F6E'], [428, 18, '#3B6FD0'], [446, 66, '#1B2F6E']]
+            .forEach(([y, h, col]) => { ctx.fillStyle = col; ctx.fillRect(0, y, 1024, h); });
+        });
+        const body = new THREE.Group();
+        body.position.y = 1.5;
+        body.scale.set(1.05, 1.16, 0.96);
+        rig.add(body);
+        this.part(new THREE.SphereGeometry(1, 48, 36), 0xFFFFFF, 0, 0, 0, body, { map: skin, roughness: 0.55 });
 
-        // Amber Tie
-        const tie = new THREE.Mesh(
-          new THREE.BoxGeometry(0.18, ch.gender === 'P' ? 0.35 : 0.75, 0.08),
-          new THREE.MeshStandardMaterial({ color: ch.accent })
-        );
-        tie.position.set(0, 1.72, 0.3);
-        g.add(tie);
+        // Mata
+        const eyes = [-1, 1].map(side => {
+          const eye = new THREE.Group();
+          eye.position.set(side * 0.33, 0.27, 0.9);
+          body.add(eye);
+          blob(0x0B1226, 0.135, 0.135, 0.11, 0, 0, 0, eye, { roughness: 0.12, metalness: 0.2 });
+          blob(0xFFFFFF, 0.036, 0.036, 0.02, 0.045, 0.05, 0.11, eye, { emissive: 0xFFFFFF, emissiveIntensity: 0.8 });
+          return eye;
+        });
 
-        // Head & Hair
-        const head = new THREE.Mesh(
-          new THREE.SphereGeometry(0.46, 16, 16),
-          new THREE.MeshStandardMaterial({ color: ch.skin, roughness: 0.6 })
-        );
-        head.position.y = 2.68;
-        head.castShadow = true;
-        g.add(head);
+        // Paruh
+        const beak = this.part(new THREE.ConeGeometry(0.2, 0.3, 24), 0xE5E7EB, 0, 0.1, 1.07, body, { roughness: 0.3 });
+        beak.rotation.x = Math.PI / 2;
+        beak.scale.set(1.35, 1, 0.55);
+        const mouth = this.part(new THREE.ConeGeometry(0.15, 0.2, 24), 0x3F2A1D, 0, 0.01, 1.02, body, soft);
+        mouth.rotation.x = Math.PI / 2;
+        mouth.scale.set(1.3, 1, 0.4);
 
-        const hairMat = new THREE.MeshStandardMaterial({ color: ch.hairColor, roughness: 0.7 });
-        if (ch.hair === 'hijab') {
-          const hood = new THREE.Mesh(new THREE.SphereGeometry(0.53, 18, 14), hairMat);
-          hood.position.set(0, 2.72, -0.1);
-          const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 0.65, 18), hairMat);
-          drape.position.set(0, 2.2, -0.02);
-          g.add(hood, drape);
-        } else {
-          const hair = new THREE.Mesh(
-            new THREE.SphereGeometry(0.48, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-            hairMat
-          );
-          hair.position.set(0, 2.74, -0.03);
-          g.add(hair);
-          if (ch.hair === 'long') {
-            const back = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.25), hairMat);
-            back.position.set(0, 2.25, -0.32);
-            g.add(back);
-          }
-        }
+        // Topi + logo
+        const logo = canvasTex(1024, 256, ctx => {
+          ctx.fillStyle = '#1B2F6E'; ctx.fillRect(0, 0, 1024, 256);
+          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 11; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.beginPath(); ctx.moveTo(232, 128); ctx.lineTo(250, 146); ctx.lineTo(286, 108); ctx.stroke();
+          ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 44px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('universalbpr', 256, 188, 270);
+        });
+        const cap = new THREE.Group();
+        cap.position.set(0, 0.68, 0);
+        cap.rotation.x = -0.12;
+        body.add(cap);
+        this.part(new THREE.SphereGeometry(0.76, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2), 0xFFFFFF, 0, 0, 0, cap, { map: logo, roughness: 0.7 })
+          .scale.y = 0.82;
+        this.part(new THREE.CylinderGeometry(0.8, 0.8, 0.07, 36, 1, false, -Math.PI / 2, Math.PI), NAVY, 0, 0.02, 0.14, cap, soft);
+        blob(NAVY, 0.1, 0.06, 0.1, 0, 0.63, 0, cap);
 
-        // Eyes
-        const eyeGeo = new THREE.SphereGeometry(0.06, 8, 8);
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0F172A });
-        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-        eyeL.position.set(-0.16, 2.68, 0.42);
-        const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-        eyeR.position.set(0.16, 2.68, 0.42);
-        g.add(eyeL, eyeR);
+        // Sayap (pivot di bahu). side +1 = sayap yang melambai
+        const [wingL, wingR] = [-1, 1].map(side => {
+          const wing = new THREE.Group();
+          wing.position.set(side * 0.96, 1.64, 0);
+          wing.rotation.z = side * 0.35;
+          rig.add(wing);
+          blob(BLUE, 0.2, 0.55, 0.34, side * 0.06, -0.4, 0, wing);
+          [-0.17, 0, 0.17].forEach((z, i) => {
+            blob(BLUE, 0.09, 0.22, 0.09, side * 0.07, i === 1 ? -0.9 : -0.82, z, wing).rotation.x = -z * 1.4;
+          });
+          return wing;
+        });
 
-        // Legs
-        const legGeo = new THREE.BoxGeometry(0.32, 1.0, 0.34);
-        legGeo.translate(0, -0.5, 0);
-        const legMat = new THREE.MeshStandardMaterial({ color: ch.bottom === 'skirt' ? ch.skin : ch.bottomColor });
-        const legL = new THREE.Mesh(legGeo, legMat);
-        legL.position.set(-0.24, 1.02, 0);
-        legL.castShadow = true;
-        const legR = new THREE.Mesh(legGeo, legMat);
-        legR.position.set(0.24, 1.02, 0);
-        legR.castShadow = true;
-        g.add(legL, legR);
-        if (ch.bottom === 'skirt') {
-          const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.72, 0.8, 16), new THREE.MeshStandardMaterial({ color: ch.bottomColor }));
-          skirt.position.y = 0.78;
-          skirt.castShadow = true;
-          g.add(skirt);
-        }
+        // Kaki burung
+        const shin = new THREE.CylinderGeometry(0.07, 0.07, 0.42, 10);
+        const [legL, legR] = [-0.33, 0.33].map(x => {
+          const leg = new THREE.Group();
+          leg.position.set(x, 0.5, 0);
+          this.part(shin, LEG, 0, -0.23, 0, leg, soft);
+          [-0.55, 0, 0.55].forEach(a => {
+            blob(LEG, 0.065, 0.055, 0.2, Math.sin(a) * 0.16, -0.45, Math.cos(a) * 0.16, leg).rotation.y = a;
+          });
+          g.add(leg);
+          return leg;
+        });
 
-        // Arms
-        const armGeo = new THREE.BoxGeometry(0.26, 0.95, 0.28);
-        armGeo.translate(0, -0.42, 0);
-        const armMat = new THREE.MeshStandardMaterial({ color: ch.shirt });
-        const armL = new THREE.Mesh(armGeo, armMat);
-        armL.position.set(-0.64, 2.2, 0);
-        armL.castShadow = true;
-        const armR = new THREE.Mesh(armGeo, armMat);
-        armR.position.set(0.64, 2.2, 0);
-        armR.castShadow = true;
+        return { group: g, rig, body, eyes, wingL, wingR, legL, legR };
+      },
 
-        // Briefcase
-        const bag = new THREE.Mesh(
-          new THREE.BoxGeometry(0.22, 0.48, 0.62),
-          new THREE.MeshStandardMaterial({ color: 0x92400E })
-        );
-        bag.position.set(0, -0.95, 0.05);
-        armR.add(bag);
-        g.add(armL, armR);
+      // t = waktu (detik), phase = fase langkah, w = 0 diam .. 1 jalan penuh
+      animateMascot(m, t, phase, w) {
+        const idle = 1 - w;
+        const s = Math.sin(phase);
+        const breathe = Math.sin(t * 2.2) * 0.018 * idle;
+        const squash = Math.cos(phase * 2) * 0.03 * w;
+        m.rig.position.y = Math.abs(s) * 0.16 * w;
+        m.rig.rotation.z = s * 0.09 * w;
+        m.rig.rotation.x = 0.1 * w;
+        m.body.scale.set(1.05 * (1 + squash - breathe * 0.5), 1.16 * (1 - squash + breathe), 0.96 * (1 + squash));
+        m.legL.rotation.x = s * 0.6 * w;
+        m.legR.rotation.x = -s * 0.6 * w;
+        m.legL.position.y = 0.5 + Math.max(0, -Math.cos(phase)) * 0.14 * w;
+        m.legR.position.y = 0.5 + Math.max(0, Math.cos(phase)) * 0.14 * w;
 
-        this.scene.add(g);
-        this.rakaGroup = g;
-        this.rakaParts = { legL, legR, armL, armR, head };
+        // Saat diam, melambai tiap 6 detik (naik-turun halus)
+        const c = t % 6;
+        const wave = c < 2 ? Math.sin(c / 2 * Math.PI) ** 0.5 * idle : 0;
+        const flap = Math.abs(s) * 0.45 * w + breathe * 2;
+        m.wingL.rotation.z = -(0.35 + flap);
+        m.wingR.rotation.z = 0.35 + flap + wave * (1.85 + Math.sin(t * 10) * 0.28);
+        m.wingL.rotation.x = -s * 0.35 * w;
+        m.wingR.rotation.x = s * 0.35 * w;
+
+        const blink = t % 3.7 < 0.13 ? 0.12 : 1;
+        m.eyes.forEach(e => { e.scale.y = blink; });
+      },
+
+      buildRaka() {
+        const parts = this.makeMascot();
+        this.scene.add(parts.group);
+        this.rakaGroup = parts.group;
+        this.rakaParts = parts;
+        this.walkSpeed = 0;
+        this.walkPhase = 0;
       },
 
       buildWaypoints(level, completedIds) {
@@ -1148,17 +1267,7 @@
           ringMesh.position.set(pos3D.x, 0.16, pos3D.z);
           this.scene.add(ringMesh);
 
-          const pillarGeo = new THREE.CylinderGeometry(0.18, 0.45, 2.2, 14, 1, true);
-          const pillarMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: isDone ? 0.15 : 0.35, side: THREE.DoubleSide });
-          const pillarMesh = new THREE.Mesh(pillarGeo, pillarMat);
-          pillarMesh.position.set(pos3D.x, 1.2, pos3D.z);
-          this.scene.add(pillarMesh);
-
-          const icon = this.emojiSprite(isDone ? '✅' : hs.icon, 1.5);
-          icon.position.set(pos3D.x, 3.1, pos3D.z);
-          this.scene.add(icon);
-
-          this.waypoints.push({ hs, pos3D, ringMesh, pillarMesh, icon, done: isDone });
+          this.waypoints.push({ hs, pos3D, ringMesh, done: isDone });
         });
       },
 
@@ -1305,9 +1414,9 @@
             const len = Math.hypot(ix, iz); ix /= len; iz /= len;
             const fx = -Math.sin(this.camAzimuth), fz = -Math.cos(this.camAzimuth);
             const rx = Math.cos(this.camAzimuth), rz = -Math.sin(this.camAzimuth);
-            const step = dt * 6.2;
-            const nx = this.rakaPos.x + (fx * iz + rx * ix) * step * 3;
-            const nz = this.rakaPos.z + (fz * iz + rz * ix) * step * 3;
+            const lead = 0.65; // jarak pandu tetap: kecepatan sama di 60 Hz maupun 144 Hz
+            const nx = this.rakaPos.x + (fx * iz + rx * ix) * lead;
+            const nz = this.rakaPos.z + (fz * iz + rz * ix) * lead;
             this.rakaTarget.set(Math.max(-17, Math.min(17, nx)), 0, Math.max(-10.5, Math.min(10.5, nz)));
             this.zoomFocus = false;
           }
@@ -1319,44 +1428,35 @@
           diff.y = 0;
           const dist = diff.length();
 
-          if (dist > 0.12) {
+          const parts = this.rakaParts;
+          const moving = dist > 0.12;
+          const want = moving ? Math.min(6.8, dist * 6 + 1.5) : 0;
+          this.walkSpeed += (want - this.walkSpeed) * (1 - Math.exp(-dt * 9));
+
+          if (moving) {
             this.isWalking = true;
-            const step = Math.min(dist, dt * 6.8);
+            const step = Math.min(dist, dt * this.walkSpeed);
             diff.normalize();
             this.rakaPos.addScaledVector(diff, step);
+            const turn = Math.atan2(diff.x, diff.z) - this.rakaGroup.rotation.y;
+            this.rakaGroup.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 10));
+            this.walkPhase += step * 2.3;
+          } else if (this.isWalking) {
+            this.isWalking = false;
+            this.zoomFocus = this.mode === 'auto';
+            if (this.pathLine) this.pathLine.visible = false;
+            if (this.onArrive) { const cb = this.onArrive; this.onArrive = null; cb(); }
+          }
+          if (this.rakaGroup) { // onArrive bisa menutup adegan
+            this.animateMascot(parts, elapsed, this.walkPhase, Math.min(1, this.walkSpeed / 5));
             this.rakaGroup.position.copy(this.rakaPos);
-
-            const targetAngle = Math.atan2(diff.x, diff.z);
-            this.rakaGroup.rotation.y = targetAngle;
-
-            const swing = Math.sin(elapsed * 12) * 0.55;
-            this.rakaParts.legL.rotation.x = swing;
-            this.rakaParts.legR.rotation.x = -swing;
-            this.rakaParts.armL.rotation.x = -swing * 0.8;
-            this.rakaParts.armR.rotation.x = swing * 0.8;
-            this.rakaGroup.position.y = Math.abs(Math.sin(elapsed * 12)) * 0.14;
-          } else {
-            if (this.isWalking) {
-              this.isWalking = false;
-              this.zoomFocus = this.mode === 'auto';
-              if (this.pathLine) this.pathLine.visible = false;
-              if (this.onArrive) { const cb = this.onArrive; this.onArrive = null; cb(); }
-            }
-            this.rakaParts.legL.rotation.x *= 0.85;
-            this.rakaParts.legR.rotation.x *= 0.85;
-            this.rakaParts.armL.rotation.x *= 0.85;
-            this.rakaParts.armR.rotation.x *= 0.85;
-            this.rakaGroup.position.y = Math.sin(elapsed * 3) * 0.04;
           }
         }
+        if (!this.scene) return;
 
         // 2. Animate Waypoint Rings + proximity trigger (explore)
-        this.waypoints.forEach((wp, idx) => {
-          if (wp.icon) wp.icon.position.y = 3.1 + Math.sin(elapsed * 2 + idx) * 0.18;
+        this.waypoints.forEach(wp => {
           if (!wp.done) {
-            const pulse = 1 + Math.sin(elapsed * 4 + idx) * 0.18;
-            wp.ringMesh.scale.set(pulse, pulse, 1);
-            wp.pillarMesh.rotation.y = elapsed * 1.2;
             if (this.mode === 'explore' && !this.locked && this.rakaPos) {
               const d = Math.hypot(this.rakaPos.x - wp.pos3D.x, this.rakaPos.z - wp.pos3D.z);
               if (d < 1.7) app.onReachWaypoint(wp.hs);
@@ -1368,7 +1468,6 @@
         this.tips.forEach(t => {
           if (t.taken) return;
           t.mesh.rotation.z = elapsed * 2.4;
-          t.mesh.position.y = 1.2 + Math.sin(elapsed * 3 + t.index) * 0.2;
           if (this.rakaPos && !this.locked && Math.hypot(this.rakaPos.x - t.pos.x, this.rakaPos.z - t.pos.z) < 1.4) {
             t.taken = true;
             t.mesh.visible = false;
@@ -1383,7 +1482,10 @@
           const [a, b] = w.path;
           const px = a[0] + (b[0] - a[0]) * k, pz = a[1] + (b[1] - a[1]) * k;
           w.mesh.rotation.y = Math.atan2(px - w.mesh.position.x, pz - w.mesh.position.z) || w.mesh.rotation.y;
-          w.mesh.position.set(px, Math.abs(Math.sin(elapsed * 8)) * 0.08, pz);
+          w.mesh.position.set(px, 0, pz);
+          const step = Math.sin(elapsed * 5) * 0.35 * Math.min(1, Math.abs(Math.cos(w.t * Math.PI * 2)) * 2);
+          w.parts.legL.rotation.x = step; w.parts.legR.rotation.x = -step;
+          w.parts.armL.rotation.x = -step * 0.7; w.parts.armR.rotation.x = step * 0.7;
         });
 
         // 2d. Guide arrow toward next objective
@@ -1392,7 +1494,7 @@
           this.guideArrow.visible = !!show;
           if (show) {
             const tg = this.toWorld(this.guideHs.x, this.guideHs.y);
-            this.guideArrow.position.set(this.rakaPos.x, 0.25 + Math.sin(elapsed * 4) * 0.05, this.rakaPos.z);
+            this.guideArrow.position.set(this.rakaPos.x, 0.25, this.rakaPos.z);
             this.guideArrow.rotation.y = Math.atan2(tg.x - this.rakaPos.x, tg.z - this.rakaPos.z);
             this.guideArrow.visible = Math.hypot(tg.x - this.rakaPos.x, tg.z - this.rakaPos.z) > 2.2;
           }
@@ -1463,26 +1565,15 @@
           for (let i = 0; i < pos.count; i++) {
             const vx = pos.getX(i);
             const vz = pos.getZ(i);
-            const wave = Math.sin(vx * 0.55 + elapsed * 2.6) * 0.14 + Math.cos(vz * 0.65 + elapsed * 2.1) * 0.12;
+            const wave = Math.sin(vx * 0.55 + elapsed * 1.4) * 0.07 + Math.cos(vz * 0.65 + elapsed * 1.1) * 0.06;
             pos.setY(i, this.floodBaseY[i] + wave);
           }
           pos.needsUpdate = true;
         }
 
         this.debrisMeshes.forEach(d => {
-          d.mesh.position.y = 0.62 + Math.sin(elapsed * 2.5 + d.phase) * 0.12;
-          d.mesh.rotation.z = Math.sin(elapsed * 2 + d.phase) * 0.12;
+          d.mesh.position.y = 0.55 + Math.sin(elapsed * 1.4 + d.phase) * 0.05;
         });
-
-        if (this.lightningLight) {
-          if (Math.random() < 0.008) this.lightningFlash = 3.2;
-          if (this.lightningFlash > 0) {
-            this.lightningLight.intensity = this.lightningFlash;
-            this.lightningFlash *= 0.82;
-          } else {
-            this.lightningLight.intensity = 0;
-          }
-        }
 
         // 4. Cinematic Camera Tracking
         const desiredTarget = this.camMode === 'top'
@@ -1490,13 +1581,13 @@
           : this.mode === 'explore'
             ? new THREE.Vector3(this.rakaPos.x * 0.9, 1.8, this.rakaPos.z * 0.85)
             : new THREE.Vector3(this.rakaPos.x * 0.65, 1.8, this.rakaPos.z * 0.55);
-        this.camTarget.lerp(desiredTarget, 0.06);
+        this.camTarget.lerp(desiredTarget, 1 - Math.exp(-dt * 4));
 
         const activeDist = this.zoomFocus && this.camMode === 'follow' ? Math.max(13.5, this.camDist - 4.5) : this.camDist;
         const cx = this.camTarget.x + activeDist * Math.sin(this.camPolar) * Math.sin(this.camAzimuth);
         const cy = this.camTarget.y + activeDist * Math.cos(this.camPolar);
         const cz = this.camTarget.z + activeDist * Math.sin(this.camPolar) * Math.cos(this.camAzimuth);
-        this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.08);
+        this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), 1 - Math.exp(-dt * 5));
         this.camera.lookAt(this.camTarget);
 
         // 5. Render 3D Scene
@@ -1529,7 +1620,7 @@
       syncOverlays() {
         const rakaOverlay = document.getElementById('raka-3d-overlay');
         if (rakaOverlay && this.rakaGroup) {
-          const headWorld = new THREE.Vector3(this.rakaPos.x, this.rakaGroup.position.y + 3.45, this.rakaPos.z);
+          const headWorld = new THREE.Vector3(this.rakaPos.x, this.rakaGroup.position.y + 3.55, this.rakaPos.z);
           const pt = this.projectToScreen(headWorld);
           rakaOverlay.style.left = `${pt.x}px`;
           rakaOverlay.style.top = `${pt.y}px`;
@@ -1584,13 +1675,8 @@
       }
     ];
 
-    // ---------- Karakter yang bisa dipilih ----------
-    const CHARACTERS = [
-      { id: 'raka',  name: 'Raka',  gender: 'L', hair: 'short',  hairColor: 0x0F172A, skin: 0xFDBA74, shirt: 0x2563EB, accent: 0xF59E0B, bottom: 'pants', bottomColor: 0x14213D, desc: 'Staf operasional, kemeja biru' },
-      { id: 'dimas', name: 'Dimas', gender: 'L', hair: 'short',  hairColor: 0x3F2A1D, skin: 0xD9A066, shirt: 0x16A34A, accent: 0x14213D, bottom: 'pants', bottomColor: 0x334155, desc: 'Account officer kredit' },
-      { id: 'sari',  name: 'Sari',  gender: 'P', hair: 'long',   hairColor: 0x1C1917, skin: 0xFCD5B5, shirt: 0xDB2777, accent: 0xF8FAFC, bottom: 'skirt', bottomColor: 0x14213D, desc: 'Customer service' },
-      { id: 'ayu',   name: 'Ayu',   gender: 'P', hair: 'hijab',  hairColor: 0x0D9488, skin: 0xE8B48A, shirt: 0x7C3AED, accent: 0xF59E0B, bottom: 'skirt', bottomColor: 0x1E3159, desc: 'Teller, berhijab' }
-    ];
+    // ---------- Karakter pemain: maskot universalbpr ----------
+    const MASCOT = { name: 'Raka', gender: 'L' };
 
     // ---------- Pengaturan admin (hanya selama halaman terbuka) ----------
     const settings = { timerSec: 45 };
@@ -1598,7 +1684,7 @@
     // ---------- Bahasa pengantar antar-kejadian ({n} = nama karakter) ----------
     const BRIDGES = {
       L1Q1: 'Pagi hari, {n} membuka jendela kamar dan melihat langit gelap. Yang dianalisis: seberapa besar KEMUNGKINAN hujan mengganggu perjalanan, dan apa DAMPAKNYA bagi briefing pukul 08.00.',
-      L1Q2: 'Sambil sarapan, ponsel {n} bergetar. Pesan dari nomor tak dikenal masuk. Yang dianalisis: ciri-ciri rekayasa sosial (social engineering) dan respons yang memutus risikonya.',
+      L1Q2: 'Saat bersiap di teras, ponsel {n} bergetar. Pesan dari nomor tak dikenal masuk. Yang dianalisis: ciri-ciri rekayasa sosial (social engineering) dan respons yang memutus risikonya.',
       L1Q7: 'Motor siap, {n} berangkat. Sampai di ujung gang, muncul keraguan soal pintu rumah. Yang dianalisis: risiko berdampak TINGGI tetapi kemungkinannya RENDAH, apakah tetap perlu dikendalikan?',
       L1Q3: 'Di garasi, {n} memanaskan motor. Yang dianalisis: kondisi aset (ban) sebagai sumber risiko keselamatan dan pentingnya kontrol preventif.',
       L1Q4: 'Di perjalanan, indikator bensin mulai berkedip. Yang dianalisis: membandingkan biaya kecil sekarang (antre) dengan dampak besar nanti (mogok).',
@@ -1626,7 +1712,7 @@
       L4Q3: 'Jam kerja hampir dimulai, tetapi jalan menuju kantor masih tergenang. Yang dianalisis: rencana keberlangsungan usaha (BCP).',
       L4Q4: 'Air mulai surut dan tagihan perbaikan berdatangan. Yang dianalisis: ketahanan likuiditas dan manfaat kontrol yang disiapkan sejak awal.',
       L4Q5: 'Siang hari, beredar video hoaks tentang kantor BPR. Yang dianalisis: risiko reputasi dan pentingnya jalur komunikasi resmi.',
-      L4Q6: 'Sore hari, krisis mereda dan manajemen mengajak evaluasi. Yang dianalisis: tahap PEMANTAUAN dalam siklus manajemen risiko.'
+      L4Q6: 'Tiga hari kemudian, {n} sudah kembali ke kantor dan manajemen mengajak evaluasi. Yang dianalisis: tahap PEMANTAUAN dalam siklus manajemen risiko.'
     };
 
     const LEVELS_DATA = [
@@ -1637,7 +1723,7 @@
         focus: 'Konsep 4T & Likelihood × Impact',
         riskType: 'Risiko Operasional & Keselamatan',
         feature: 'basic',
-        timerSec: null,
+        timerSec: true,
         badgeColor: 'bg-blue-100 text-blue-800',
         sceneTitle: 'Diorama 3D Rumah & Jalan Pagi Raka',
         hotspots: [
@@ -1670,14 +1756,14 @@
                 feedback: 'Sangat tepat! Kamu tidak menghentikan hujan, tetapi menurunkan dampak dan kemungkinan terlambat melalui persiapan preventif.'
               },
               {
-                label: 'Memesan taksi online agar aman dari hujan walau biaya jauh lebih mahal',
+                label: 'Membawa jas hujan lengkap, tetapi tetap berangkat di jam biasa',
                 quality: 'good',
-                strategy: 'Transfer / Mitigasi',
-                impact: 'Aman dari hujan namun pengeluaran harian meningkat',
-                term: 'Trade-off Biaya Kontrol',
-                delta: { money: -12, time: -5, safety: 0 },
-                residual: [2, 2],
-                feedback: 'Cukup baik untuk keselamatan dan ketepatan waktu, meski mengorbankan anggaran transportasi harian.'
+                strategy: 'Mitigasi Sebagian',
+                impact: 'Badan terlindungi, tetapi waktu tempuh saat hujan bisa membuat terlambat',
+                term: 'Kontrol Sebagian',
+                delta: { money: 0, time: -12, safety: 0 },
+                residual: [3, 2],
+                feedback: 'Cukup baik. Jas hujan menurunkan dampak basah, tetapi risiko terlambat karena jalan licin dan macet belum dikendalikan.'
               },
               {
                 label: 'Tetap berangkat jam biasa tanpa jas hujan karena berharap hujan turun setelah sampai kantor',
@@ -1704,7 +1790,7 @@
           {
             id: 'L1Q2',
             time: '06.40',
-            place: 'Meja Makan',
+            place: 'Teras Rumah',
             icon: '📱',
             concept: 'Social Engineering',
             text: 'Ponselmu bergetar. Masuk pesan WhatsApp dari nomor tak dikenal: "Selamat! Nasabah/Pegawai terpilih mendapat voucher Rp5.000.000, klik tautan ini dan masukkan kode OTP untuk klaim."',
@@ -1770,14 +1856,14 @@
                 feedback: 'Tepat! Mengeluarkan biaya perawatan di awal jauh lebih murah daripada menanggung biaya kecelakaan.'
               },
               {
-                label: 'Naik transportasi umum hari ini dan menjadwalkan ganti ban sepulang kerja',
+                label: 'Memakai motor lain milik keluarga yang bannya masih layak, lalu menjadwalkan ganti ban sepulang kerja',
                 quality: 'good',
                 strategy: 'Hindari (Avoid)',
-                impact: 'Risiko ban tipis dihindari sementara hari ini',
+                impact: 'Risiko ban gundul dihindari hari ini, perbaikan tetap dijadwalkan',
                 term: 'Substitusi Aktivitas',
-                delta: { money: -8, time: -10, safety: 0 },
+                delta: { money: 0, time: -10, safety: 0 },
                 residual: [1, 2],
-                feedback: 'Cukup baik! Kamu menghindari penggunaan kendaraan yang tidak laik jalan sampai perbaikan dilakukan.'
+                feedback: 'Cukup baik! Kamu tidak memakai kendaraan yang tidak laik jalan, dan perbaikannya tetap direncanakan.'
               },
               {
                 label: 'Tetap dipakai pelan-pelan dan berencana ganti ban bulan depan setelah gajian',
@@ -1807,7 +1893,7 @@
             place: 'SPBU Jalan Raya',
             icon: '⛽',
             concept: 'Likelihood vs Impact',
-            text: 'Indikator bensin motormu tinggal 1 bar berkedip. SPBU yang kamu lewati sedang antre sekitar 10 menit, dan kantor berjarak 12 km lagi.',
+            text: 'Indikator bensin motormu tinggal 1 bar berkedip. SPBU yang kamu lewati sedang antre sekitar 10 menit, dan kantor berjarak 12 km lagi. Rute ini tidak dilewati angkutan umum, dan motor tidak bisa ditinggal di pinggir jalan.',
             options: [
               {
                 label: 'Antre mengisi bensin sekarang walau terpotong waktu 10 menit',
@@ -1857,27 +1943,27 @@
             place: 'Persimpangan Jalan',
             icon: '🚧',
             concept: 'Toleransi Risiko (Risk Tolerance)',
-            text: 'Jalan utama ditutup karena perbaikan saluran air. Warga menawarkan jalan tikus sempit, gelap, tanpa rambu, dan rawan genangan sebagai jalan pintas.',
+            text: 'Jalan utama ditutup karena perbaikan saluran air. Petugas dishub berjaga mengatur pengalihan, sementara warga menawarkan jalan tikus sempit, gelap, tanpa rambu, dan rawan genangan sebagai jalan pintas.',
             options: [
               {
-                label: 'Memutar lewat jalan raya alternatif yang resmi, terang, dan terpantau walau memutar 10 menit',
+                label: 'Mengikuti arahan petugas dishub di persimpangan menuju rute pengalihan resmi',
                 quality: 'best',
-                strategy: 'Hindari (Avoid)',
-                impact: 'Perjalanan aman dan terukur di luar zona bahaya',
+                strategy: 'Mitigasi (Treat)',
+                impact: 'Rute sudah dipastikan petugas: aman, resmi, dan sesuai kondisi lapangan',
                 term: 'Toleransi Risiko (Risk Tolerance)',
-                delta: { money: -2, time: -10, safety: 0 },
+                delta: { money: 0, time: -10, safety: 0 },
                 residual: [1, 2],
-                feedback: 'Tepat! Jalan pintas yang tidak terukur berada di luar batas toleransi keselamatanmu.'
+                feedback: 'Tepat! Petugas memiliki informasi lapangan terkini. Mengikuti jalur resmi menjaga risiko tetap di dalam batas toleransi.'
               },
               {
-                label: 'Mengikuti arahan petugas dishub/polisi di persimpangan menuju rute pengalihan resmi',
+                label: 'Memutar sendiri lewat jalan raya lain yang terang, tanpa bertanya kepada petugas',
                 quality: 'good',
-                strategy: 'Mitigasi (Treat)',
-                impact: 'Rute jelas walau sedikit padat merayap',
-                term: 'Kepatuhan Prosedur',
-                delta: { money: 0, time: -12, safety: 0 },
+                strategy: 'Hindari (Avoid)',
+                impact: 'Terhindar dari jalan tikus, tetapi bisa bertemu penutupan atau kemacetan lain',
+                term: 'Keputusan Tanpa Informasi Lengkap',
+                delta: { money: -2, time: -14, safety: 0 },
                 residual: [2, 2],
-                feedback: 'Cukup baik! Mengikuti jalur pengalihan resmi menjamin kepastian dan keamanan lalu lintas.'
+                feedback: 'Cukup baik karena jalan berbahaya dihindari, tetapi tanpa informasi petugas kamu bisa salah pilih rute.'
               },
               {
                 label: 'Masuk ke jalan tikus mengikuti pengendara lain tanpa tahu kondisi ujung jalan',
@@ -1907,17 +1993,17 @@
             place: 'Area Sarapan',
             icon: '🍜',
             concept: 'Risiko Inheren',
-            text: 'Perutmu lapar sebelum masuk kerja. Ada warung baru yang sangat ramai, namun terlihat air cucian piring keruh dan makanan dibiarkan terbuka tanpa penutup.',
+            text: 'Pukul 07.30, kantor tinggal 5 menit lagi dan briefing dimulai pukul 08.00. Perutmu lapar. Ada warung baru yang sangat ramai, namun air cucian piringnya keruh dan makanannya dibiarkan terbuka tanpa penutup.',
             options: [
               {
-                label: 'Memilih sarapan di tempat langganan yang bersih dan higienis walau menunya sederhana',
+                label: 'Membungkus sarapan dari warung langganan yang bersih dan searah, lalu memakannya di kantor sebelum briefing',
                 quality: 'best',
                 strategy: 'Hindari (Avoid)',
                 impact: 'Kesehatan pencernaan & fokus kerja terjaga',
                 term: 'Evaluasi Risiko Inheren',
                 delta: { money: -5, time: -5, safety: 0 },
                 residual: [1, 1],
-                feedback: 'Tepat! Popularitas (ramai) tidak otomatis menghilangkan risiko inheren kebersihan makanan.'
+                feedback: 'Tepat! Popularitas (ramai) tidak menghilangkan risiko inheren kebersihan. Membungkus menjaga kesehatan sekaligus jadwal briefing.'
               },
               {
                 label: 'Membeli roti kemasan bersegel di minimarket untuk sarapan cepat di kantor',
@@ -2057,10 +2143,10 @@
         id: 2,
         name: 'Hari Sibuk di Kantor BPR',
         subtitle: 'Operasional Harian & Keamanan Informasi',
-        focus: 'Risiko Operasional, TI & Kepatuhan (Ada Timer per Soal!)',
+        focus: 'Risiko Operasional, TI & Kepatuhan',
         riskType: 'Risiko Operasional, TI/Siber & Kepatuhan',
         feature: 'timer',
-        timerSec: 20,
+        timerSec: true,
         badgeColor: 'bg-amber-100 text-amber-800',
         sceneTitle: 'Interior 3D Ruang Operasional & Teller BPR',
         hotspots: [
@@ -2380,17 +2466,17 @@
             place: 'Area Parkir Kantor',
             icon: '💾',
             concept: 'Malware & Media Eksternal',
-            text: 'Saat keluar sebentar ke area parkir BPR, kamu menemukan sebuah flashdisk tergeletak di dekat pintu masuk karyawan tanpa label pemilik.',
+            text: 'Saat keluar sebentar ke area parkir BPR, kamu menemukan sebuah flashdisk tergeletak di dekat pintu masuk karyawan tanpa label pemilik. Mungkin milik rekan yang terjatuh, mungkin juga sengaja ditaruh orang luar.',
             options: [
               {
-                label: 'Tidak mencolokkannya ke komputer kantor dan langsung menyerahkannya ke unit TI untuk diperiksa di mesin terisolasi',
+                label: 'Tidak mencolokkannya, lalu menyerahkannya ke unit TI untuk diperiksa di komputer terisolasi sebelum dicari pemiliknya',
                 quality: 'best',
                 strategy: 'Hindari (Avoid)',
                 impact: 'Jaringan internal BPR aman dari serangan ransomware/USB drop',
                 term: 'Kontrol Media Eksternal',
                 delta: { money: 0, time: -2, safety: 0 },
                 residual: [1, 1],
-                feedback: 'Sangat tepat! Teknik "USB Drop Attack" sering digunakan peretas untuk menyusupkan ransomware ke jaringan bank.'
+                feedback: 'Sangat tepat! Walau mungkin ada pemiliknya, isi flashdisk tak dikenal belum tentu aman. TI memeriksanya dulu (bisa jadi "USB Drop Attack"), baru mengembalikan ke pemilik yang terverifikasi.'
               },
               {
                 label: 'Menyerahkannya ke petugas keamanan (Satpam) untuk dicatat di buku temuan barang',
@@ -2400,7 +2486,7 @@
                 term: 'Physical Security',
                 delta: { money: 0, time: -3, safety: -2 },
                 residual: [1, 2],
-                feedback: 'Bagus! Mengamankan temuan melalui prosedur satpam mencegah orang lain mencolokkannya ke PC kantor.'
+                feedback: 'Bagus! Pemilik bisa mengambilnya lewat satpam dan tidak ada yang mencolokkannya. Akan lebih aman bila diteruskan ke TI untuk diperiksa.'
               },
               {
                 label: 'Menyimpannya di laci meja untuk ditanyakan ke grup WhatsApp kantor siapa pemiliknya',
@@ -2483,7 +2569,7 @@
         focus: 'Risiko Kredit & Likuiditas (Aktifkan 2 Kartu Kontrol!)',
         riskType: 'Risiko Kredit, Likuiditas & Konsentrasi',
         feature: 'controls',
-        timerSec: null,
+        timerSec: true,
         badgeColor: 'bg-emerald-100 text-emerald-800',
         sceneTitle: 'Diorama 3D Kamar Kos & Warung Kopi Sore',
         hotspots: [
@@ -2912,7 +2998,7 @@
         focus: 'Risiko Terintegrasi & Skenario Bercabang',
         riskType: 'Risiko Terintegrasi & Business Continuity (BCM)',
         feature: 'branching',
-        timerSec: null,
+        timerSec: true,
         badgeColor: 'bg-red-100 text-red-800',
         sceneTitle: 'Diorama 3D Perumahan Terendam Banjir Malam',
         hotspots: [
@@ -2990,13 +3076,13 @@
               const hasCloud = state.selectedControls.includes('antivirus');
               const wasSafe = state.branchFlags.safe_evac;
               if (hasCloud || wasSafe) {
-                return 'Pagi harinya, ponsel utamamu mengalami gangguan layar akibat kelembapan banjir. Untungnya kamu sudah menyiapkan perlindungan/backup sebelumnya. Bagaimana langkah pemulihan akses kerjamu?';
+                return 'Pagi harinya, ponsel utamamu mengalami gangguan layar akibat kelembapan banjir. Untungnya kamu sudah menyiapkan perlindungan/backup sebelumnya. Masih pukul 05.30 dan kantor belum buka. Bagaimana langkah pertamamu?';
               }
-              return 'Akibat evakuasi yang terburu-buru semalam, ponselmu terendam air dan mati total! Kamu tidak punya backup lokal maupun cloud. Apa tindakanmu sekarang?';
+              return 'Akibat evakuasi yang terburu-buru semalam, ponselmu terendam air dan mati total! Kamu tidak punya backup lokal maupun cloud. Masih pukul 05.30 dan kantor belum buka. Apa tindakanmu sekarang?';
             },
             options: [
               {
-                label: 'Segera melapor ke TI BPR agar sesi akun di ponsel lama dicabut, lalu memulihkan akses lewat perangkat cadangan dan jalur resmi',
+                label: 'Meminjam ponsel kerabat untuk menghubungi petugas piket TI agar sesi akun di ponsel lama dicabut, lalu memulihkan akses lewat perangkat cadangan resmi setelah jam kerja',
                 quality: 'best',
                 strategy: 'Pemulihan (Recovery)',
                 impact: 'Akses kerja pulih dengan aman dan akun terlindungi',
@@ -3004,10 +3090,10 @@
                 delta: { money: -5, time: -5, safety: 0 },
                 residual: [1, 2],
                 branchFlag: 'comms_ok',
-                feedback: 'Tepat! Amankan akses lebih dulu, lalu pulihkan. Jika ada backup, pemulihan jauh lebih cepat dan data yang hilang lebih sedikit.'
+                feedback: 'Tepat! Amankan akses lebih dulu lewat jalur darurat, pulihkan kemudian. Dengan backup, data yang hilang jauh lebih sedikit.'
               },
               {
-                label: 'Membeli kartu SIM pengganti di gerai resmi dan menghubungi kantor melalui telepon darurat',
+                label: 'Mengabari atasan lewat telepon kerabat, lalu mengurus kartu SIM pengganti begitu gerai resmi buka',
                 quality: 'good',
                 strategy: 'Mitigasi (Treat)',
                 impact: 'Komunikasi terhubung kembali walau butuh waktu pengurusan',
@@ -3015,7 +3101,7 @@
                 delta: { money: -10, time: -10, safety: 0 },
                 residual: [2, 2],
                 branchFlag: 'comms_ok',
-                feedback: 'Bagus! Memulihkan jalur komunikasi resmi menjaga koordinasi dengan tim kantor.'
+                feedback: 'Bagus! Komunikasi pulih lewat jalur resmi, tetapi sesi akun di ponsel lama belum segera dicabut.'
               },
               {
                 label: 'Mencoba menyalakan dan mengecas paksa ponsel yang masih basah agar bisa membuka WhatsApp',
@@ -3206,11 +3292,11 @@
           },
           {
             id: 'L4Q6',
-            time: '16.30',
-            place: 'Rapat Evaluasi Pasca-Krisis',
+            time: '09.00',
+            place: 'Kantor BPR, 3 Hari Setelah Banjir',
             icon: '📋',
             concept: 'Pemantauan & Perbaikan Berkelanjutan',
-            text: 'Krisis banjir perlahan berlalu dan operasional kembali normal. Manajemen BPR mengajak seluruh tim melakukan evaluasi pasca-kejadian (Post-Incident Review).',
+            text: 'Tiga hari kemudian banjir sudah surut, kamu kembali masuk kantor, dan operasional berjalan normal. Manajemen BPR mengajak seluruh tim melakukan evaluasi pasca-kejadian (Post-Incident Review).',
             options: [
               {
                 label: 'Mencatat celah yang terjadi selama krisis, memperbarui rencana mitigasi & simulasi darurat secara berkala',
@@ -3284,7 +3370,6 @@
         timerInterval: null,
         timerRemaining: 20,
         pollData: null,
-        characterId: 'raka',
 
         // Mode & exploration
         playMode: 'explore',     // 'explore' | 'auto'
@@ -3302,7 +3387,7 @@
       },
 
       character() {
-        return CHARACTERS.find(c => c.id === this.state.characterId) || CHARACTERS[0];
+        return MASCOT;
       },
 
       charName() {
@@ -3318,14 +3403,54 @@
         return String(text).replace(/Mas Raka|ya Mas,|"Rak,|RAKA|Raka|\{n\}/g, m => map[m] || nm);
       },
 
-      selectCharacter(id) {
-        sound.play('click');
-        const nameInput = document.getElementById('input-player-name');
-        if (nameInput) this.state.playerName = nameInput.value.trim();
-        const isDefaultName = !this.state.playerName || CHARACTERS.some(c => c.name === this.state.playerName);
-        this.state.characterId = id;
-        if (isDefaultName) this.state.playerName = this.character().name;
-        this.render();
+      // Pratinjau maskot 3D di halaman depan; berhenti sendiri saat elemennya hilang
+      mountMascot() {
+        const el = document.getElementById('mascot-stage');
+        if (!el || typeof THREE === 'undefined') return;
+        let renderer;
+        try {
+          renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        } catch (e) {
+          return; // tetap tampil emoji cadangan
+        }
+        let w = 0, h = 0; // diukur di loop: Tailwind CDN bisa terlambat memberi ukuran
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        el.textContent = '';
+        el.appendChild(renderer.domElement);
+        const scene = new THREE.Scene();
+        scene.add(new THREE.HemisphereLight(0xFFFFFF, 0x475569, 0.75));
+        const sun = new THREE.DirectionalLight(0xFFFBEB, 0.65);
+        sun.position.set(3, 5, 6);
+        scene.add(sun);
+        const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40);
+        camera.position.set(0, 2.3, 7.4);
+        camera.lookAt(0, 1.55, 0);
+        const m = world3D.makeMascot();
+        scene.add(m.group);
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const tick = ms => {
+          if (!el.isConnected) {
+            scene.traverse(o => {
+              if (o.geometry) o.geometry.dispose();
+              if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+            });
+            renderer.dispose();
+            renderer.forceContextLoss();
+            return;
+          }
+          const t = still ? 3 : (ms || 0) / 1000;
+          if (el.clientWidth !== w || el.clientHeight !== h) {
+            w = el.clientWidth; h = el.clientHeight;
+            renderer.setSize(w, h);
+            camera.aspect = w / (h || 1);
+            camera.updateProjectionMatrix();
+          }
+          world3D.animateMascot(m, t, 0, 0);
+          m.group.rotation.y = Math.sin(t * 0.6) * 0.35;
+          renderer.render(scene, camera);
+          requestAnimationFrame(tick);
+        };
+        tick(0);
       },
 
       openAdminSettings() {
@@ -3337,7 +3462,7 @@
           </div>
           <div class="p-6 space-y-5">
             <div class="space-y-2">
-              <label for="admin-timer" class="block text-sm font-extrabold text-navy">Durasi timer per soal (Level 2)</label>
+              <label for="admin-timer" class="block text-sm font-extrabold text-navy">Durasi timer per soal (semua level)</label>
               <div class="flex items-center gap-3">
                 <input id="admin-timer" type="range" min="10" max="180" step="5" value="${settings.timerSec}" oninput="document.getElementById('admin-timer-val').textContent = this.value + ' detik'" class="flex-1 accent-amber-500">
                 <span id="admin-timer-val" class="w-24 text-right font-extrabold text-navy tabular-nums">${settings.timerSec} detik</span>
@@ -3650,8 +3775,6 @@
         this.state.indicators.safety = Math.max(0, this.state.indicators.safety - 10);
         this.state.indicators.time = Math.max(0, this.state.indicators.time - 5);
         this.updateHUD({ money: 0, time: -5, safety: -10 });
-        const vp = document.getElementById('three-viewport');
-        if (vp) { vp.classList.remove('shake-3d'); void vp.offsetWidth; vp.classList.add('shake-3d'); }
         this.showToast('Tertabrak! Menyeberang sembarangan = kemungkinan tinggi × dampak fatal. Keselamatan -10, Waktu -5.');
         if (this.state.indicators.safety <= 0 || this.state.indicators.time <= 0) {
           this.clearAuto();
@@ -3725,7 +3848,7 @@
           btn.classList.remove('bg-white/5', 'border-white/15', 'text-slate-200');
           btn.classList.add('bg-amber-500/20', 'border-amber-400', 'text-amber-300');
           dot.classList.remove('bg-slate-400');
-          dot.classList.add('bg-amber-400', 'animate-ping');
+          dot.classList.add('bg-amber-400');
           const ab = document.getElementById('btn-admin');
           if (ab) { ab.classList.remove('hidden'); ab.classList.add('flex'); }
         } else {
@@ -3734,7 +3857,7 @@
           btn.classList.add('bg-white/5', 'border-white/15', 'text-slate-200');
           btn.classList.remove('bg-amber-500/20', 'border-amber-400', 'text-amber-300');
           dot.classList.add('bg-slate-400');
-          dot.classList.remove('bg-amber-400', 'animate-ping');
+          dot.classList.remove('bg-amber-400');
         }
       },
 
@@ -4072,7 +4195,7 @@
 
           <div class="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
             ${shieldUsed ? `
-              <div class="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-3.5 flex items-center gap-3 animate-pulse">
+              <div class="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-3.5 flex items-center gap-3">
                 <span class="text-2xl">${shieldUsed.icon}</span>
                 <div>
                   <div class="text-xs font-extrabold uppercase text-emerald-800">🛡️ Kartu Kontrol Aktif!</div>
@@ -4126,11 +4249,6 @@
         `;
 
         this.openModal(modalHtml);
-        if (option.quality === 'best') this.burstConfetti();
-        else if (option.quality === 'fatal' || option.quality === 'poor') {
-          const mc = document.getElementById('modal-content');
-          if (mc) { mc.classList.remove('shake-3d'); void mc.offsetWidth; mc.classList.add('shake-3d'); }
-        }
       },
 
       renderAnswerReview(chosen) {
@@ -4196,21 +4314,6 @@
               ${items}
             </div>
           </details>`;
-      },
-
-      burstConfetti() {
-        const colors = ['#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#FBBF24'];
-        for (let i = 0; i < 40; i++) {
-          const c = document.createElement('div');
-          c.className = 'confetti';
-          c.style.left = `${Math.random() * 100}vw`;
-          c.style.background = colors[i % colors.length];
-          c.style.setProperty('--dx', `${Math.random() * 160 - 80}px`);
-          c.style.animationDelay = `${Math.random() * .4}s`;
-          c.style.borderRadius = i % 3 === 0 ? '50%' : '2px';
-          document.body.appendChild(c);
-          setTimeout(() => c.remove(), 2800);
-        }
       },
 
       continueAfterFeedback() {
@@ -4437,7 +4540,7 @@
           world3D.destroy();
         }
 
-        if (this.state.currentView === 'home') root.innerHTML = this.renderHome();
+        if (this.state.currentView === 'home') { root.innerHTML = this.renderHome(); this.mountMascot(); }
         else if (this.state.currentView === 'levels') root.innerHTML = this.renderLevelSelect();
         else if (this.state.currentView === 'controls') root.innerHTML = this.renderControlPicker();
         else if (this.state.currentView === 'play') {
@@ -4489,7 +4592,7 @@
                     Sehari Bersama <span class="text-amber-500">Risiko 3D</span>
                   </h1>
                   <p class="text-slate-600 text-base sm:text-lg leading-relaxed">
-                    Jelajahi dunia diorama 3D bersama <strong>karakter pilihanmu</strong>, pegawai BPR—mulai dari perjalanan pagi di tengah hujan, melayani nasabah di kantor BPR, mengelola keuangan, hingga menghadapi krisis banjir malam hari!
+                    Jelajahi dunia diorama 3D bersama <strong>maskot universalbpr</strong>—mulai dari perjalanan pagi di tengah hujan, melayani nasabah di kantor BPR, mengelola keuangan, hingga menghadapi krisis banjir malam hari!
                   </p>
                 </div>
 
@@ -4497,39 +4600,10 @@
                 <div class="bg-surface p-4 sm:p-5 rounded-2xl border border-slate-200/80 space-y-4">
                   <div>
                     <label for="input-player-name" class="block text-xs font-extrabold uppercase tracking-wider text-navy mb-1.5">
-                      Nama Karakter / Peserta
+                      Nama Peserta
                     </label>
-                    <input id="input-player-name" type="text" value="${this.state.playerName}" placeholder="Masukkan nama Anda..." maxlength="30" oninput="this.value = app.cleanName(this.value); app.state.playerName = this.value.trim(); document.getElementById('selected-char-name').textContent = app.charName();"
+                    <input id="input-player-name" type="text" value="${this.state.playerName}" placeholder="Masukkan nama Anda..." maxlength="30" oninput="this.value = app.cleanName(this.value); app.state.playerName = this.value.trim();"
                       class="w-full px-4 py-3 rounded-xl bg-white border border-slate-300 focus:border-navy focus:ring-2 focus:ring-navy/20 outline-none font-bold text-navy text-base" />
-                  </div>
-
-                  <div>
-                    <div class="block text-xs font-extrabold uppercase tracking-wider text-navy mb-1.5">Pilih Karakter</div>
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      ${CHARACTERS.map(c => {
-                        const hx = n => '#' + n.toString(16).padStart(6, '0');
-                        const sel = c.id === this.state.characterId;
-                        const hairSvg = c.hair === 'hijab'
-                          ? `<path d="M14 30 Q14 8 32 8 Q50 8 50 30 L54 52 L10 52 Z" fill="${hx(c.hairColor)}"/>`
-                          : c.hair === 'long'
-                            ? `<path d="M17 28 Q17 9 32 9 Q47 9 47 28 L48 46 L16 46 Z" fill="${hx(c.hairColor)}"/>`
-                            : `<path d="M18 24 Q19 9 32 9 Q45 9 46 24 Q40 16 32 17 Q24 16 18 24Z" fill="${hx(c.hairColor)}"/>`;
-                        return `
-                          <button type="button" onclick="app.selectCharacter('${c.id}')" aria-pressed="${sel}"
-                            class="rounded-2xl border-2 p-2 text-center transition-all ${sel ? 'border-amber-500 bg-amber-50 shadow-md' : 'border-slate-200 bg-white hover:border-navy'}">
-                            <svg viewBox="0 0 64 72" class="w-14 h-16 mx-auto" aria-hidden="true">
-                              <path d="M12 72 L14 54 Q32 46 50 54 L52 72Z" fill="${hx(c.shirt)}"/>
-                              ${hairSvg}
-                              <circle cx="32" cy="28" r="12" fill="${hx(c.skin)}"/>
-                              ${c.hair === 'short' ? `<path d="M20 24 Q21 13 32 13 Q43 13 44 24 Q38 18 32 19 Q26 18 20 24Z" fill="${hx(c.hairColor)}"/>` : ''}
-                              <circle cx="27.5" cy="28" r="1.6" fill="#0F172A"/><circle cx="36.5" cy="28" r="1.6" fill="#0F172A"/>
-                              <path d="M28 33 Q32 36 36 33" stroke="#0F172A" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-                            </svg>
-                            <div class="text-sm font-extrabold text-navy break-words"><span ${sel ? 'id="selected-char-name"' : ''}>${sel ? this.charName() : c.name}</span> ${sel ? '✓' : ''}</div>
-                            <div class="text-[10px] text-slate-500 leading-tight">${c.gender === 'P' ? 'Perempuan' : 'Laki-laki'} · ${c.desc}</div>
-                          </button>`;
-                      }).join('')}
-                    </div>
                   </div>
 
                   <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
@@ -4578,29 +4652,8 @@
                   </div>
                 </div>
 
-                <!-- Custom SVG Mascot / Hero Art -->
-                <div class="relative z-10 my-6 flex justify-center animate-float">
-                  <svg viewBox="0 0 260 200" class="w-60 h-48">
-                    <rect x="20" y="25" width="220" height="150" rx="24" fill="#1E3159" stroke="#334155" stroke-width="2"/>
-                    <rect x="135" y="55" width="85" height="95" rx="8" fill="#F8FAFC"/>
-                    <rect x="135" y="55" width="85" height="22" rx="6" fill="#F59E0B"/>
-                    <text x="177" y="70" text-anchor="middle" fill="#14213D" font-size="11" font-weight="800">BANK BPR</text>
-                    <rect x="148" y="86" width="22" height="18" rx="3" fill="#CBD5E1"/>
-                    <rect x="184" y="86" width="22" height="18" rx="3" fill="#CBD5E1"/>
-                    <rect x="166" y="116" width="24" height="34" rx="4" fill="#14213D"/>
-                    <circle cx="80" cy="82" r="20" fill="#FDBA74"/>
-                    <path d="M60 78 Q80 55 100 78" fill="#0F172A"/>
-                    <circle cx="74" cy="81" r="2.5" fill="#0F172A"/>
-                    <circle cx="86" cy="81" r="2.5" fill="#0F172A"/>
-                    <path d="M74 90 Q80 95 86 90" stroke="#0F172A" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-                    <path d="M54 150 L58 112 Q80 104 102 112 L106 150 Z" fill="#3B82F6"/>
-                    <polygon points="80,108 75,126 80,134 85,126" fill="#F59E0B"/>
-                    <g transform="translate(96, 108)">
-                      <path d="M16 2 L30 8 V18 C30 27 23 34 16 37 C9 34 2 27 2 18 V8 Z" fill="#10B981" stroke="#FFFFFF" stroke-width="2"/>
-                      <path d="M10 19 L14 23 L22 14" stroke="#FFFFFF" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-                    </g>
-                  </svg>
-                </div>
+                <!-- Maskot 3D -->
+                <div id="mascot-stage" role="img" aria-label="Maskot universalbpr, burung biru bertopi" class="relative z-10 my-4 w-full h-64 flex items-center justify-center text-6xl">🐦</div>
 
                 <div class="relative z-10 bg-white/10 rounded-2xl p-3.5 text-xs text-slate-200 flex items-center justify-between">
                   <span>💡 Tips Presentasi Proyektor:</span>
@@ -4644,7 +4697,7 @@
                 const hist = this.state.levelHistory[lvl.id];
                 const featureTag = {
                   basic: '🧭 Diorama 3D Dasar',
-                  timer: `⏳ Timer ${settings.timerSec} Detik/Soal`,
+                  timer: '🏦 Operasional Kantor',
                   controls: '🃏 Pilih 2 Kartu Kontrol',
                   branching: '🔀 Skenario Bercabang'
                 }[lvl.feature];
@@ -4657,7 +4710,7 @@
                           LEVEL ${lvl.id} • ${lvl.questions.length} SOAL
                         </span>
                         <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-navy">
-                          ${featureTag}
+                          ${featureTag} · ⏳ ${settings.timerSec} dtk
                         </span>
                       </div>
 
@@ -4711,7 +4764,7 @@
                 </span>
                 <h2 class="text-2xl sm:text-3xl font-extrabold text-navy">Pilih 2 Kartu Kontrol Andalanmu</h2>
                 <p class="text-sm text-slate-600 max-w-xl mx-auto">
-                  Sebelum menghadapi urusan finansial sore ini, aktifkan <strong>2 instrumen kontrol</strong>. Kartu berlaku di Level 3 dan 4. Jika kejadian yang sesuai muncul, kartu kontrol akan menahan <strong>50% dampak kerugian</strong>!
+                  Sebelum menghadapi urusan finansial sore ini, aktifkan <strong>2 instrumen kontrol</strong>. Daftar pertanyaan tetap sama apa pun kartunya; kartu berlaku di Level 3 dan 4. Jika kejadian yang sesuai muncul, kartu kontrol akan menahan <strong>50% dampak kerugian</strong>!
                 </p>
               </div>
 
@@ -4859,24 +4912,24 @@
                 <div id="raka-3d-overlay" class="projected-bubble z-20 pointer-events-none flex flex-col items-center">
                   <div id="raka-bubble" class="hidden mb-1.5 whitespace-nowrap bg-white text-navy text-xs font-extrabold px-3 py-1.5 rounded-2xl shadow-lg border-2 border-navy">...</div>
                   <span class="px-2.5 py-0.5 rounded-full bg-navy/95 text-amber-300 border border-amber-400/50 text-[10px] font-extrabold shadow whitespace-nowrap">
-                    ${this.character().gender === 'P' ? '👩‍💼' : '🧑‍💼'} ${this.charName()}
+                    🐦 ${this.charName()}
                   </span>
                 </div>
 
                 <!-- 3D Projected Waypoint Labels (Clickable for fast jump) -->
                 ${level.hotspots.map((hs, idx) => {
                   const isDone = this.state.completedQuestionIds.includes(hs.questionId);
-                  const isNextBranch = level.feature === 'branching' && idx === this.state.completedQuestionIds.length;
+                  const isNext = this.nextHotspot(level) === hs;
                   return `
                     <button id="wp-label-${hs.id}" onclick="app.jumpToHotspot('${hs.id}')"
                       class="projected-marker z-10 group focus:outline-none">
                       <div class="flex flex-col items-center">
                         <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border-2 shadow-lg flex items-center justify-center text-sm sm:text-base transition-transform group-hover:scale-110
-                          ${isDone ? 'bg-emerald-500 border-white text-white' : isNextBranch ? 'bg-red-600 border-amber-300 text-white animate-bounce' : 'bg-white/95 border-navy text-navy'}">
+                          ${isDone ? 'bg-emerald-500 border-white text-white' : isNext ? 'bg-amber-400 border-white text-navy' : 'bg-white/95 border-navy text-navy'}">
                           ${isDone ? '✓' : hs.icon}
                         </div>
-                        <span class="mt-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold shadow whitespace-nowrap
-                          ${isDone ? 'bg-emerald-900/90 text-emerald-100 line-through' : 'bg-navy/90 text-white group-hover:bg-amber-500 group-hover:text-navy'}">
+                        <span class="mt-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold shadow whitespace-nowrap ${isNext ? '' : 'invisible group-hover:visible group-focus-visible:visible'}
+                          ${isDone ? 'bg-emerald-900/90 text-emerald-100' : 'bg-navy/90 text-white group-hover:bg-amber-500 group-hover:text-navy'}">
                           ${level.feature === 'branching' ? `${idx + 1}. ` : ''}${this.personalize(hs.label)}
                         </span>
                       </div>
@@ -4930,7 +4983,7 @@
                     ${idx > 0 ? '<span class="text-slate-300 shrink-0">›</span>' : ''}
                     <button onclick="app.jumpToHotspot('${hs.id}')"
                       class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5 transition-all
-                        ${isDone ? 'bg-emerald-100 text-emerald-800 cursor-default' : isNext ? 'bg-amber-400 text-navy animate-pulse cursor-pointer' : 'bg-white border border-slate-300 text-slate-600 hover:border-navy cursor-pointer'}">
+                        ${isDone ? 'bg-emerald-100 text-emerald-800 cursor-default' : isNext ? 'bg-amber-400 text-navy cursor-pointer' : 'bg-white border border-slate-300 text-slate-600 hover:border-navy cursor-pointer'}">
                       <span>${isDone ? '✓' : hs.icon}</span>
                       <span>${this.personalize(hs.label)}</span>
                     </button>
