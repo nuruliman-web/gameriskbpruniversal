@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>KAIA Risk Kart 3D — Balap Edukasi Manajemen Risiko BPR</title>
+  <title>KAIA Risk Kart 3D — Balap Multiplayer Manajemen Risiko BPR</title>
   <!-- Google Fonts: Plus Jakarta Sans & Fredoka -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <!-- Three.js r128 UMD CDN -->
+  <!-- Three.js r128 UMD -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <!-- Tailwind CSS CDN -->
+  <!-- PeerJS WebRTC for Cross-Device Static Hosting Multiplayer (GitHub Pages Ready) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     if (window.tailwind) {
@@ -54,15 +56,7 @@
       touch-action: none;
     }
 
-    /* Safe Area Support for Mobile Portrait & Landscape */
-    .safe-hud {
-      padding-top: max(0.65rem, env(safe-area-inset-top));
-      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-      padding-left: max(0.65rem, env(safe-area-inset-left));
-      padding-right: max(0.65rem, env(safe-area-inset-right));
-    }
-
-    /* Floating 3D-to-2D Name Tags */
+    /* Floating 3D Racer Name Tags */
     #nametags-layer {
       position: fixed;
       inset: 0;
@@ -74,98 +68,104 @@
       position: absolute;
       transform: translate(-50%, -100%);
       white-space: nowrap;
-      transition: opacity 0.12s linear;
+      transition: opacity 0.12s;
     }
 
-    /* Arcade Tactile Buttons */
+    /* Safe Area Insets for Mobile Notches */
+    .safe-hud {
+      padding-top: max(0.65rem, env(safe-area-inset-top));
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      padding-left: max(0.65rem, env(safe-area-inset-left));
+      padding-right: max(0.65rem, env(safe-area-inset-right));
+    }
+
+    /* CTR-Style Arcade Buttons */
     .btn-arcade {
-      box-shadow: 0 4px 0 #0B1324, 0 8px 18px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 4px 0 #0B1324, 0 8px 18px rgba(0, 0, 0, 0.32);
       transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
     }
     .btn-arcade:hover { filter: brightness(1.06); }
     .btn-arcade:active {
       transform: translateY(3px);
-      box-shadow: 0 1px 0 #0B1324, 0 3px 8px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 1px 0 #0B1324, 0 3px 8px rgba(0, 0, 0, 0.28);
     }
 
-    /* Ergonomic Circular Analog Joystick (Adaptive Portrait & Landscape) */
+    /* Round Analog Virtual Joystick (No Auto-Gas) */
     #joystick-zone {
       touch-action: none;
       position: relative;
-      width: 118px;
-      height: 118px;
+      width: 132px;
+      height: 132px;
       border-radius: 9999px;
-      background: radial-gradient(circle, rgba(20, 33, 61, 0.62) 0%, rgba(11, 19, 36, 0.88) 100%);
+      background: radial-gradient(circle, rgba(20, 33, 61, 0.68) 0%, rgba(11, 19, 36, 0.9) 100%);
       border: 3px solid rgba(251, 191, 36, 0.72);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 16px rgba(56, 189, 248, 0.25);
-      backdrop-filter: blur(6px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 0 18px rgba(56, 189, 248, 0.28);
+      backdrop-filter: blur(8px);
     }
     @media (min-width: 640px) {
       #joystick-zone {
-        width: 146px;
-        height: 146px;
+        width: 152px;
+        height: 152px;
       }
     }
     #joystick-knob {
       position: absolute;
-      width: 48px;
-      height: 48px;
+      width: 54px;
+      height: 54px;
       border-radius: 9999px;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
       background: radial-gradient(circle at 35% 35%, #FDE68A, #F59E0B 65%, #B45309 100%);
       border: 3px solid #FFFFFF;
-      box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
       pointer-events: none;
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 900;
       color: #14213D;
-      font-size: 15px;
-    }
-    @media (min-width: 640px) {
-      #joystick-knob {
-        width: 56px;
-        height: 56px;
-      }
+      font-size: 16px;
     }
 
     @keyframes pulsePop {
       0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.05); }
+      50% { transform: scale(1.06); }
     }
     .animate-pulse-pop { animation: pulsePop 1.4s infinite ease-in-out; }
 
     @keyframes shakeScreen {
       0%, 100% { transform: translate(0, 0); }
-      25% { transform: translate(-2.5px, 1.5px); }
-      50% { transform: translate(2.5px, -1.5px); }
-      75% { transform: translate(-1.5px, -1.5px); }
+      25% { transform: translate(-2px, 2px); }
+      50% { transform: translate(2px, -2px); }
+      75% { transform: translate(-2px, -1px); }
     }
-    .screen-shake { animation: shakeScreen 0.24s infinite; }
+    .screen-shake { animation: shakeScreen 0.26s infinite; }
 
     @keyframes slideUp {
-      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      from { opacity: 0; transform: translateY(16px) scale(0.97); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
-    .modal-pop { animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .modal-pop { animation: slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-    ::-webkit-scrollbar { width: 5px; }
-    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.05); }
-    ::-webkit-scrollbar-thumb { background: rgba(20, 33, 61, 0.28); border-radius: 99px; }
-
+    /* Print Certificate Only */
     @media print {
       body * { visibility: hidden !important; }
-      #certificate-printable, #certificate-printable * { visibility: visible !important; }
-      #certificate-printable {
+      #printable-certificate, #printable-certificate * { visibility: visible !important; }
+      #printable-certificate {
         position: fixed !important;
         inset: 0 !important;
         width: 100% !important;
-        box-shadow: none !important;
+        height: 100% !important;
+        margin: 0 !important;
+        border: 8px solid #14213D !important;
+        background: #FFFFFF !important;
       }
     }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.06); }
+    ::-webkit-scrollbar-thumb { background: rgba(20, 33, 61, 0.3); border-radius: 99px; }
   </style>
 </head>
 <body>
@@ -173,16 +173,16 @@
   <!-- 3D VIEWPORT CANVAS -->
   <canvas id="game-canvas"></canvas>
 
-  <!-- FLOATING 3D-TO-2D RACER NAME TAGS -->
+  <!-- FLOATING 3D RACER NAME TAGS -->
   <div id="nametags-layer"></div>
 
   <!-- ======================================================================= -->
-  <!-- 1. LOBBY & MULTI-USER TRACK SELECTOR OVERLAY                            -->
+  <!-- 1. MULTIPLAYER LOBBY & TRACK SETUP OVERLAY                              -->
   <!-- ======================================================================= -->
-  <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-gradient-to-b from-navy-dark/80 via-navy/70 to-navy-dark/85 backdrop-blur-sm overflow-y-auto">
+  <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-5 bg-gradient-to-b from-navy-dark/80 via-navy/65 to-navy-dark/85 backdrop-blur-sm overflow-y-auto">
     <div class="w-full max-w-5xl bg-white/95 rounded-3xl shadow-2xl border-2 border-amber-400/75 overflow-hidden my-auto modal-pop">
       <!-- Top Header -->
-      <div class="bg-navy text-white px-4 py-3.5 sm:px-7 sm:py-4 flex flex-wrap items-center justify-between gap-2.5 border-b-4 border-amber-500">
+      <div class="bg-navy text-white px-4 py-3 sm:px-7 sm:py-4 flex flex-wrap items-center justify-between gap-2 border-b-4 border-amber-500">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-500 text-navy flex items-center justify-center text-xl sm:text-2xl font-black shadow-inner shrink-0">
             🏁
@@ -192,104 +192,91 @@
               <h1 class="font-display text-lg sm:text-2xl font-bold tracking-wide text-white">
                 KAIA <span class="text-amber-400">RISK KART 3D</span>
               </h1>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wider">
-                30 Soal • 4 Sirkuit • Multi-User
+              <span id="net-status-pill" class="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-extrabold uppercase tracking-wider">
+                Menghubungkan Room...
               </span>
             </div>
-            <p class="text-[11px] sm:text-xs text-slate-300">Adu Cepat Finis • 1 Garis Checkpoint = 1 Soal • Dorong Joystick Bulat untuk Gas!</p>
+            <p class="text-[11px] sm:text-xs text-slate-300">Masuk ke Room yang sama • Tunggu teman bergabung • Siapa saja bisa klik Start untuk mulai serentak!</p>
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <button onclick="game.openCertificateModal()" id="btn-open-cert"
-            class="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 border border-amber-400/40 cursor-pointer">
-            <span>🎓</span>
-            <span class="hidden sm:inline">Sertifikat</span>
-          </button>
-          <button onclick="audio.toggleMute()" id="menu-sound-btn"
-            class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 border border-white/15 cursor-pointer">
-            <span id="menu-sound-icon">🔊</span>
-            <span class="hidden sm:inline">Suara</span>
-          </button>
-        </div>
+        <button onclick="audio.toggleMute()" id="menu-sound-btn"
+          class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 border border-white/15 cursor-pointer">
+          <span id="menu-sound-icon">🔊</span>
+          <span class="hidden sm:inline">Musik & SFX</span>
+        </button>
       </div>
 
-      <!-- Body Grid -->
-      <div class="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
-        <!-- Left Column: Racer Identity, Color Picker & Multi-User Room -->
-        <div class="lg:col-span-5 bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-col justify-between space-y-3.5">
+      <!-- Main Body Grid -->
+      <div class="p-3.5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+        <!-- Left Column: Identity, Color Picker & Live Lobby Roster -->
+        <div class="lg:col-span-5 bg-slate-50 rounded-2xl p-3.5 sm:p-4 border border-slate-200 flex flex-col justify-between space-y-3">
           <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold uppercase tracking-wider text-navy">🐦 Profil Pembalap KAIA</span>
-              <span id="sync-status-badge" class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-extrabold">
-                Mode Room & Bot Siap
-              </span>
-            </div>
+            <!-- Player Name & Color -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-extrabold text-navy mb-1">🐦 Nama Peserta (Di Atas Mobil)</label>
+                <input id="input-player-name" type="text" maxlength="16" placeholder="Contoh: Budi_BPR"
+                  oninput="lobby.updateLocalProfile()"
+                  class="w-full px-3 py-2 rounded-xl border-2 border-slate-300 focus:border-navy focus:outline-none font-bold text-navy text-sm bg-white" />
+              </div>
 
-            <!-- Player Name Input -->
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Nama Peserta (Tampil di Atas Mobil)</label>
-              <input id="input-player-name" type="text" maxlength="16" placeholder="Contoh: Budi_BPR"
-                oninput="lobby.updateProfile()"
-                class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-300 focus:border-navy focus:outline-none font-bold text-navy text-sm bg-white" />
-            </div>
-
-            <!-- Kart & Cap Color Swatches -->
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1.5">Warna Mobil & Topi KAIA</label>
-              <div id="color-swatch-grid" class="grid grid-cols-6 gap-2">
-                <!-- Populated by JS -->
+              <div>
+                <label class="block text-[11px] font-extrabold text-navy mb-1">🎨 Warna Mobil & Topi KAIA</label>
+                <div id="color-swatch-grid" class="grid grid-cols-6 gap-1.5">
+                  <!-- Populated by JS -->
+                </div>
               </div>
             </div>
 
-            <!-- Multi-User Room Box -->
+            <!-- Room Code Join Input -->
             <div class="bg-white p-3 rounded-2xl border border-slate-200 space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-extrabold text-navy">🌐 Room Balap Bersama</span>
-                <span class="text-[10px] font-bold text-slate-400">HP & Laptop</span>
+                <span class="text-xs font-extrabold text-navy">🌐 Kode Room Bersama</span>
+                <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Auto-Sync Lintas HP</span>
               </div>
 
               <div class="flex gap-2">
-                <input id="input-room-code" type="text" maxlength="10" value="BPR-01" placeholder="KODE ROOM"
-                  class="w-full px-3 py-1.5 rounded-xl border-2 border-slate-200 focus:border-amber-500 focus:outline-none font-display font-bold uppercase text-navy text-sm tracking-wider" />
-                <button onclick="lobby.joinOrSyncRoom()"
-                  class="px-3 py-1.5 rounded-xl bg-navy hover:bg-navy-light text-white font-bold text-xs shrink-0 cursor-pointer">
-                  Gabung
+                <input id="input-room-code" type="text" maxlength="10" value="BPR1" placeholder="KODE ROOM"
+                  class="w-full px-3 py-2 rounded-xl border-2 border-slate-300 focus:border-amber-500 focus:outline-none font-display font-bold uppercase text-navy text-sm tracking-wider" />
+                <button onclick="lobby.connectRoom()"
+                  class="px-3.5 py-2 rounded-xl bg-navy hover:bg-navy-light text-white font-bold text-xs shrink-0 cursor-pointer">
+                  Masuk Room
                 </button>
               </div>
 
-              <!-- Live Roster of Players in Room -->
-              <div class="bg-slate-50 rounded-xl p-2 border border-slate-200/80">
-                <div class="flex items-center justify-between text-[10px] font-extrabold text-slate-500 uppercase mb-1">
-                  <span>Pembalap di Room (<span id="room-player-count">1</span>)</span>
-                  <span id="room-code-label" class="text-navy">BPR-01</span>
+              <!-- Live Roster of Joined Players -->
+              <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-200">
+                <div class="flex items-center justify-between text-[10px] font-extrabold text-slate-600 uppercase mb-1.5">
+                  <span>Daftar Peserta di Lobby (<span id="room-player-count" class="text-navy">1</span>)</span>
+                  <span id="room-scale-hint" class="text-amber-700">Skala Mobil: 100%</span>
                 </div>
-                <div id="room-roster-list" class="space-y-1 max-h-20 overflow-y-auto text-xs">
-                  <!-- Populated by JS -->
+                <div id="room-roster-list" class="space-y-1 max-h-28 overflow-y-auto text-xs">
+                  <!-- Populated dynamically -->
                 </div>
               </div>
 
               <label class="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
-                <input id="chk-fill-bots" type="checkbox" checked class="w-4 h-4 accent-navy rounded" />
-                <span>Isi slot kosong hingga 4 mobil dengan Bot KAIA</span>
+                <input id="chk-fill-bots" type="checkbox" checked onchange="lobby.renderRoster()" class="w-4 h-4 accent-navy rounded" />
+                <span>Isi bot KAIA jika peserta &lt; 4 (Otomatis hilang jika banyak pemain)</span>
               </label>
             </div>
           </div>
 
           <div class="text-[11px] text-slate-600 bg-amber-50 border border-amber-200 rounded-xl p-2.5 leading-snug">
-            <strong>Kontrol Manual:</strong> Dorong <strong>Joystick Bulat ke Atas</strong> (atau tahan <kbd class="px-1 bg-white border rounded">W</kbd>/<kbd class="px-1 bg-white border rounded">▲</kbd>) untuk mengegas!
+            <strong>Info Skala Otomatis:</strong> Semakin banyak peserta masuk ke room (bisa &gt; 4 hingga 16+ mobil), ukuran mobil otomatis mengecil agar lintasan tetap lega!
           </div>
         </div>
 
-        <!-- Right Column: 4 Track Map Selection & Start Button -->
+        <!-- Right Column: 4 Track Map Selection, Level 3 Buffs & Simultaneous Start Button -->
         <div class="lg:col-span-7 flex flex-col justify-between space-y-3.5">
           <div>
             <div class="flex flex-wrap items-center justify-between gap-1 mb-2">
               <h3 class="font-extrabold text-navy text-xs sm:text-sm uppercase tracking-wide">
-                🗺️ Pilih 1 dari 4 Sirkuit Edukasi BPR
+                🗺️ Pilih Peta Sirkuit (4 Level Materi BPR)
               </h3>
-              <span class="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                Progres Lulus: <span id="lobby-completed-count">0</span>/4 Level
+              <span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                1 Garis Checkpoint = 1 Pertanyaan
               </span>
             </div>
 
@@ -298,17 +285,27 @@
             </div>
           </div>
 
-          <!-- Damage & Boost Legend + Start Race Button -->
-          <div class="bg-navy text-white rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-2 border-amber-400/50">
+          <!-- Level 3 Optional Pre-Race Control Shield Picker -->
+          <div id="level3-shield-picker" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-emerald-900">🛡️ Bekal Kontrol Level 3 (Pilih Maks. 2 Perisai Awal):</span>
+              <span id="l3-shield-counter" class="text-[11px] font-extrabold text-emerald-700">0/2 Terpilih</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" id="l3-shield-options">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Start Together CTA Bar -->
+          <div class="bg-navy text-white rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-2 border-amber-400/60">
             <div class="text-[11px] space-y-0.5 text-slate-200">
-              <div class="font-extrabold text-amber-400 text-xs">⚡ Mekanika Checkpoint & Penalti Bertingkat:</div>
-              <div>✅ <strong>Benar:</strong> Turbo Boost Kecepatan + Poin Skor</div>
-              <div>⚠️ <strong>Salah 1x:</strong> Ban Kempes • <strong>2x:</strong> Berasap • <strong>3x:</strong> Terbakar • <strong>4x:</strong> Mogok Parah</div>
+              <div class="font-extrabold text-amber-400 text-xs">🚦 Siap Balapan Bersama di Room <span id="cta-room-label">BPR1</span>?</div>
+              <div>Dorong <strong>Joystick Bulat ke Atas</strong> untuk mengegas • Salah jawab membuat mobil melambat (Ban Kempes → Berasap → Terbakar).</div>
             </div>
 
-            <button onclick="game.startRace()"
+            <button onclick="lobby.triggerStartForAll()"
               class="btn-arcade w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-amber-500 text-navy font-display font-bold text-base sm:text-lg tracking-wide flex items-center justify-center gap-2 shrink-0 cursor-pointer">
-              <span>MULAI BALAP!</span>
+              <span>MULAI BERSAMA!</span>
               <span>🏁</span>
             </button>
           </div>
@@ -318,122 +315,131 @@
   </div>
 
   <!-- ======================================================================= -->
-  <!-- 2. IN-GAME HUD (ADAPTIVE PORTRAIT & LANDSCAPE WITH SAFE AREA)           -->
+  <!-- 2. SYNCHRONIZED COUNTDOWN OVERLAY (3.. 2.. 1.. GO!)                     -->
+  <!-- ======================================================================= -->
+  <div id="countdown-overlay" class="fixed inset-0 z-40 hidden items-center justify-center bg-navy-dark/55 backdrop-blur-[2px] pointer-events-none">
+    <div class="text-center modal-pop">
+      <div id="countdown-number" class="font-display text-7xl sm:text-9xl font-bold text-amber-400 drop-shadow-[0_6px_0_#14213D]">3</div>
+      <div id="countdown-sub" class="text-white font-extrabold text-sm sm:text-lg tracking-wider uppercase mt-2 bg-navy/90 px-4 py-1.5 rounded-full border border-amber-400/50">
+        Siapkan Joystick Bulatmu!
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- 3. IN-GAME HUD (LEADERBOARD, CONDITION, MINIMAP, CIRCULAR JOYSTICK)     -->
   <!-- ======================================================================= -->
   <div id="hud-overlay" class="fixed inset-0 z-20 pointer-events-none hidden flex-col justify-between safe-hud">
-    <!-- Top Row: Home, Rank, Checkpoints, Kart Condition & Minimap -->
+    <!-- Top Row: Home, Rank/Checkpoint/Score, Kart Condition & Live Leaderboard -->
     <div class="flex items-start justify-between gap-2">
-      <!-- Left: Compact Status + Collapsible Live Leaderboard -->
-      <div class="flex flex-col gap-1.5 pointer-events-auto max-w-[66%] sm:max-w-none">
+      <div class="flex flex-col gap-1.5 pointer-events-auto max-w-[64%] sm:max-w-none">
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button onclick="game.returnToMenu()" title="Kembali ke Lobby"
             class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-navy/90 hover:bg-navy text-white border border-white/20 flex items-center justify-center font-bold shadow-lg text-sm cursor-pointer">
             🏠
           </button>
 
-          <div class="bg-navy/90 backdrop-blur-md text-white px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-2xl border border-amber-400/40 shadow-lg flex items-center gap-2 sm:gap-3">
+          <div class="bg-navy/90 backdrop-blur-md text-white px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl border border-amber-400/40 shadow-lg flex items-center gap-2.5 sm:gap-3">
             <div>
-              <div class="text-[9px] sm:text-[10px] font-bold uppercase text-amber-300 leading-none truncate max-w-[95px] sm:max-w-[150px]" id="hud-track-name">Level 1</div>
+              <div class="text-[9px] sm:text-[10px] font-bold uppercase text-amber-300 leading-none" id="hud-track-name">Sirkuit 1</div>
               <div class="font-display text-xs sm:text-base font-bold leading-tight mt-0.5">
-                POS <span id="hud-rank" class="text-amber-400 text-sm sm:text-lg">#1</span><span id="hud-total-racers" class="text-[10px] sm:text-xs text-slate-300">/4</span>
+                POS <span id="hud-rank" class="text-amber-400 text-base sm:text-lg">#1</span><span id="hud-total-racers" class="text-[11px] text-slate-300">/4</span>
               </div>
             </div>
 
             <div class="h-6 w-px bg-white/15"></div>
 
             <div>
-              <div class="text-[9px] sm:text-[10px] font-bold uppercase text-slate-300 leading-none">CP</div>
+              <div class="text-[9px] sm:text-[10px] font-bold uppercase text-slate-300 leading-none">CHECKPOINT</div>
               <div class="font-display text-xs sm:text-base font-bold text-sky-300 leading-tight mt-0.5 tabular-nums" id="hud-checkpoints">0/8</div>
             </div>
 
-            <div class="h-6 w-px bg-white/15"></div>
+            <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
 
-            <div>
+            <div class="hidden sm:block">
               <div class="text-[9px] sm:text-[10px] font-bold uppercase text-slate-300 leading-none">SKOR</div>
-              <div class="font-display text-xs sm:text-base font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums" id="hud-score">0</div>
+              <div class="font-display text-base font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums" id="hud-score">0</div>
             </div>
           </div>
 
-          <!-- Vehicle Condition Badge -->
-          <div id="hud-condition-badge" class="bg-emerald-600/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5">
+          <!-- Kart Condition Badge -->
+          <div id="hud-condition-badge" class="bg-emerald-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5">
             <span id="hud-condition-icon" class="text-sm sm:text-base">✨</span>
             <div>
-              <div class="text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider opacity-85 leading-none">KART</div>
-              <div id="hud-condition-text" class="text-[10px] sm:text-xs font-extrabold leading-tight mt-0.5">PRIMA (0/4)</div>
+              <div class="text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider opacity-85 leading-none">KONDISI KART</div>
+              <div id="hud-condition-text" class="text-[11px] sm:text-xs font-extrabold leading-tight mt-0.5">PRIMA (0 Salah)</div>
             </div>
           </div>
         </div>
 
-        <!-- Compact Live Multi-User Leaderboard -->
-        <div class="bg-navy/85 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/15 shadow-lg w-44 sm:w-60">
-          <div class="flex items-center justify-between text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
-            <span>🏆 Klasemen Live</span>
-            <span id="hud-room-tag">BPR-01</span>
+        <!-- Live Multi-User Race Leaderboard -->
+        <div class="bg-navy/85 backdrop-blur-md text-white px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-2xl border border-white/15 shadow-lg w-48 sm:w-64">
+          <div class="flex items-center justify-between text-[9px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
+            <span>🏆 Peringkat Balapan</span>
+            <span id="hud-room-tag">ROOM BPR1</span>
           </div>
-          <div id="hud-leaderboard-list" class="space-y-0.5 text-[10px] sm:text-[11px]">
+          <div id="hud-leaderboard-list" class="space-y-0.5 max-h-24 sm:max-h-32 overflow-y-auto text-[10px] sm:text-[11px]">
             <!-- Populated dynamically -->
           </div>
         </div>
       </div>
 
-      <!-- Right: Sound + Minimap -->
+      <!-- Right: Sound Toggle + Minimap -->
       <div class="flex items-start gap-1.5 sm:gap-2 pointer-events-auto">
         <button onclick="audio.toggleMute()" id="hud-sound-btn"
           class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-navy/90 hover:bg-navy text-white border border-white/20 flex items-center justify-center font-bold shadow-lg text-sm sm:text-base cursor-pointer">
           🔊
         </button>
-        <div class="bg-navy/85 backdrop-blur-md p-1 sm:p-1.5 rounded-2xl border border-amber-400/40 shadow-lg">
-          <canvas id="minimap-canvas" width="110" height="110" class="w-16 h-16 sm:w-28 sm:h-28 rounded-xl block"></canvas>
+        <div class="bg-navy/85 backdrop-blur-md p-1.5 rounded-2xl border border-amber-400/40 shadow-lg">
+          <canvas id="minimap-canvas" width="112" height="112" class="w-16 h-16 sm:w-28 sm:h-28 rounded-xl block"></canvas>
         </div>
       </div>
     </div>
 
     <!-- Center Toast Banner -->
     <div id="race-banner" class="mx-auto my-auto pointer-events-none opacity-0 transition-opacity duration-200 px-3">
-      <div id="race-banner-box" class="px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-navy/95 border-2 border-amber-400 text-white shadow-2xl text-center max-w-sm sm:max-w-md">
+      <div id="race-banner-box" class="px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-navy/95 border-2 border-amber-400 text-white shadow-2xl text-center max-w-md">
         <div id="race-banner-title" class="font-display text-base sm:text-2xl font-bold text-amber-300">DORONG JOYSTICK KE ATAS!</div>
-        <div id="race-banner-sub" class="text-[11px] sm:text-sm text-slate-200 mt-0.5">Lewati setiap garis checkpoint dan capai finis duluan!</div>
+        <div id="race-banner-sub" class="text-[11px] sm:text-sm text-slate-200 mt-0.5">Lewati setiap garis checkpoint & capai garis finis duluan!</div>
       </div>
     </div>
 
     <!-- Bottom HUD: Circular Analog Joystick (Left) + Nitro & Speedometer (Right) -->
     <div class="flex items-end justify-between gap-2">
-      <!-- Circular Analog Joystick Controller -->
+      <!-- Round Analog Joystick -->
       <div class="flex flex-col items-center gap-1 pointer-events-auto">
         <div id="joystick-zone" aria-label="Joystick Bulat Gas & Belok">
           <span class="absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] sm:text-[10px] font-extrabold text-emerald-400 pointer-events-none">GAS ▲</span>
           <span class="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] sm:text-[10px] font-extrabold text-red-400 pointer-events-none">REM ▼</span>
-          <span class="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] sm:text-xs font-black text-white/50 pointer-events-none">◀</span>
-          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] sm:text-xs font-black text-white/50 pointer-events-none">▶</span>
+          <span class="absolute left-2 top-1/2 -translate-y-1/2 text-xs font-black text-white/50 pointer-events-none">◀</span>
+          <span class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-black text-white/50 pointer-events-none">▶</span>
           <div id="joystick-knob">🕹️</div>
         </div>
         <span class="text-[9px] sm:text-[10px] font-bold text-white/90 bg-navy/80 px-2 py-0.5 rounded-full border border-white/15">
-          Dorong Atas = Gas
+          Dorong Bulatan Maju = Gas
         </span>
       </div>
 
-      <!-- Right Side: Active Buffs + Manual Nitro + Speedometer -->
+      <!-- Right Side: Active Buffs + Nitro Button + Speedometer -->
       <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
-        <div class="flex flex-wrap justify-end items-center gap-1">
-          <div id="hud-shield-pill" class="hidden px-2.5 py-0.5 rounded-xl bg-sky-500/95 text-white text-[10px] sm:text-[11px] font-extrabold border border-white/40 shadow-lg items-center gap-1">
+        <div class="flex flex-wrap justify-end items-center gap-1.5">
+          <div id="hud-shield-pill" class="hidden px-2.5 py-1 rounded-xl bg-sky-500/95 text-white text-[10px] sm:text-[11px] font-extrabold border border-white/40 shadow-lg items-center gap-1">
             <span>🛡️</span>
-            <span>PERISAI</span>
+            <span id="hud-shield-count">PERISAI (1)</span>
           </div>
-          <div id="hud-nitro-pill" class="hidden px-2.5 py-0.5 rounded-xl bg-amber-500/95 text-navy text-[10px] sm:text-[11px] font-extrabold border border-white/50 shadow-lg items-center gap-1 animate-pulse-pop">
+          <div id="hud-nitro-pill" class="hidden px-2.5 py-1 rounded-xl bg-amber-500/95 text-navy text-[10px] sm:text-[11px] font-extrabold border border-white/50 shadow-lg items-center gap-1 animate-pulse-pop">
             <span>🔥</span>
-            <span>TURBO!</span>
+            <span>TURBO BOOST!</span>
           </div>
         </div>
 
         <div class="flex items-end gap-2">
-          <!-- Stored Nitro Trigger -->
           <button id="btn-nitro" onclick="game.triggerManualNitro()"
             class="btn-arcade px-3 sm:px-4 h-14 sm:h-16 rounded-2xl bg-amber-500 border-2 border-white/60 text-navy font-display font-bold text-[11px] sm:text-xs flex flex-col items-center justify-center shadow-xl cursor-pointer">
             <span class="text-lg sm:text-xl leading-none">🚀</span>
             <span id="btn-nitro-label">NITRO (0)</span>
           </button>
 
-          <!-- Speedometer -->
           <div class="bg-navy/90 backdrop-blur-md text-white px-3 py-1.5 sm:px-4 sm:py-2 rounded-2xl border-2 border-amber-400/50 shadow-xl text-right">
             <div class="flex items-baseline justify-end gap-1">
               <span id="hud-speed" class="font-display text-xl sm:text-3xl font-bold text-amber-400 tabular-nums">0</span>
@@ -449,166 +455,27 @@
   </div>
 
   <!-- ======================================================================= -->
-  <!-- 3. CHECKPOINT QUESTION MODAL (1 CHECKPOINT = 1 EXACT QUESTION)          -->
+  <!-- 4. CHECKPOINT QUESTION MODAL (1 CHECKPOINT = 1 EXACT QUESTION)          -->
   <!-- ======================================================================= -->
   <div id="question-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-3 sm:p-5 bg-navy-dark/75 backdrop-blur-sm overflow-y-auto">
     <div id="question-modal-card" class="w-full max-w-xl bg-white rounded-3xl shadow-2xl border-2 border-amber-400 overflow-hidden my-auto modal-pop">
-      <!-- Dynamic Question / Outcome Content -->
+      <!-- Dynamic Question & Outcome Content -->
     </div>
   </div>
 
   <!-- ======================================================================= -->
-  <!-- 4. RACE FINISH PODIUM & EVALUATION MODAL                                -->
+  <!-- 5. RACE FINISH PODIUM, HEATMAP & CERTIFICATE MODAL                      -->
   <!-- ======================================================================= -->
-  <div id="finish-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-5 bg-navy-dark/80 backdrop-blur-md overflow-y-auto">
-    <div id="finish-modal-card" class="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border-2 border-amber-400 overflow-hidden my-auto modal-pop">
-      <!-- Dynamic Podium, Stars & Answer Evaluation -->
+  <div id="finish-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-2.5 sm:p-5 bg-navy-dark/85 backdrop-blur-md overflow-y-auto">
+    <div id="finish-modal-card" class="w-full max-w-3xl bg-white rounded-3xl shadow-2xl border-2 border-amber-400 overflow-hidden my-auto modal-pop">
+      <!-- Dynamic Podium, 5x5 Heatmap, Review & Certificate -->
     </div>
   </div>
-
-  <!-- ======================================================================= -->
-  <!-- 5. GRADUATION CERTIFICATE MODAL                                         -->
-  <!-- ======================================================================= -->
-  <div id="cert-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-5 bg-navy-dark/85 backdrop-blur-md overflow-y-auto">
-    <div class="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border-4 border-amber-500 overflow-hidden my-auto modal-pop">
-      <div id="certificate-printable" class="p-6 sm:p-8 bg-gradient-to-br from-slate-50 via-white to-amber-50/60 text-center space-y-4 relative">
-        <div class="border-4 border-double border-navy/80 rounded-2xl p-5 sm:p-7 space-y-3">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-navy text-amber-400 text-[11px] font-extrabold uppercase tracking-widest">
-            <span>🐦 KAIA RISK KART 3D • UNIVERSAL BPR</span>
-          </div>
-          <h2 class="font-display text-2xl sm:text-3xl font-bold text-navy tracking-wide">
-            SERTIFIKAT KELULUSAN
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-600">Diberikan dengan bangga kepada peserta pelatihan interaktif Manajemen Risiko BPR:</p>
-
-          <div class="py-2">
-            <div id="cert-participant-name" class="font-display text-2xl sm:text-3xl font-bold text-amber-600 underline decoration-navy/30 underline-offset-8">
-              KAIA_Player
-            </div>
-          </div>
-
-          <p class="text-xs sm:text-sm text-slate-700 max-w-lg mx-auto leading-relaxed">
-            Telah berhasil menuntaskan simulasi balap edukasi <strong>Manajemen Risiko BPR</strong> (Konsep 4T, Operasional & Keamanan Siber, Kredit 5C & Likuiditas, serta Business Continuity Management).
-          </p>
-
-          <div class="grid grid-cols-3 gap-2 sm:gap-4 pt-2 max-w-md mx-auto">
-            <div class="bg-white p-2.5 rounded-xl border border-slate-200">
-              <div class="text-[10px] font-extrabold text-slate-400 uppercase">LEVEL TUNTAS</div>
-              <div id="cert-levels-done" class="font-display text-base sm:text-lg font-bold text-navy">1 / 4</div>
-            </div>
-            <div class="bg-white p-2.5 rounded-xl border border-slate-200">
-              <div class="text-[10px] font-extrabold text-slate-400 uppercase">AKUMULASI SKOR</div>
-              <div id="cert-total-score" class="font-display text-base sm:text-lg font-bold text-emerald-600">0</div>
-            </div>
-            <div class="bg-white p-2.5 rounded-xl border border-slate-200">
-              <div class="text-[10px] font-extrabold text-slate-400 uppercase">PREDIKAT</div>
-              <div id="cert-predicate" class="font-display text-xs sm:text-sm font-bold text-amber-600 mt-1">Risk Champion</div>
-            </div>
-          </div>
-
-          <div class="pt-3 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/80">
-            <span id="cert-date-text">Tanggal: -</span>
-            <span class="font-bold text-navy">✓ Terverifikasi Sistem KAIA BPR</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-navy px-5 py-3.5 flex flex-wrap items-center justify-end gap-2.5">
-        <button onclick="window.print()"
-          class="btn-arcade px-4 py-2.5 rounded-xl bg-amber-500 text-navy font-display font-bold text-xs sm:text-sm cursor-pointer">
-          🖨️ Cetak / Simpan PDF
-        </button>
-        <button onclick="game.closeCertificateModal()"
-          class="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm cursor-pointer">
-          Tutup
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ======================================================================= -->
-  <!-- FIREBASE REALTIME MULTIPLAYER MODULE (OPTIONAL / AUTO-FALLBACK)         -->
-  <!-- ======================================================================= -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, doc, setDoc, onSnapshot, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-    window.multiplayerBackend = {
-      enabled: false,
-      db: null,
-      auth: null,
-      userId: 'local-' + Math.random().toString(36).slice(2, 8),
-      appId: typeof __app_id !== 'undefined' ? __app_id : 'kaia-risk-kart-3d',
-      unsub: null,
-
-      async init() {
-        try {
-          if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
-          const cfg = JSON.parse(__firebase_config);
-          const app = initializeApp(cfg);
-          this.auth = getAuth(app);
-          this.db = getFirestore(app);
-
-          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-            await signInWithCustomToken(this.auth, __initial_auth_token);
-          } else {
-            await signInAnonymously(this.auth);
-          }
-          if (this.auth.currentUser) {
-            this.userId = this.auth.currentUser.uid;
-          }
-          this.enabled = true;
-          if (window.lobby) window.lobby.onBackendReady();
-        } catch (err) {
-          console.warn('Multiplayer offline/bot mode active:', err);
-        }
-      },
-
-      subscribeRoom(roomCode, onPlayersUpdate) {
-        if (!this.enabled || !this.db) return;
-        if (this.unsub) {
-          this.unsub();
-          this.unsub = null;
-        }
-        const safeRoom = (roomCode || 'BPR-01').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-        const colRef = collection(this.db, 'artifacts', this.appId, 'public', 'data', `race_${safeRoom}`);
-        this.unsub = onSnapshot(colRef, (snap) => {
-          const players = [];
-          const now = Date.now();
-          snap.forEach(d => {
-            const data = d.data();
-            if (!data.clientTs || (now - data.clientTs) < 25000) {
-              players.push({ id: d.id, ...data });
-            }
-          });
-          onPlayersUpdate(players);
-        }, (err) => {
-          console.warn('Room sync error:', err);
-        });
-      },
-
-      async pushState(roomCode, payload) {
-        if (!this.enabled || !this.db) return;
-        try {
-          const safeRoom = (roomCode || 'BPR-01').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-          const docRef = doc(this.db, 'artifacts', this.appId, 'public', 'data', `race_${safeRoom}`, this.userId);
-          await setDoc(docRef, {
-            ...payload,
-            clientTs: Date.now(),
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        } catch (e) {}
-      }
-    };
-
-    window.multiplayerBackend.init();
-  </script>
 
   <script>
     /**
      * =========================================================================
-     * 1. RACER COLOR PALETTES (6 DISTINCT KART & CAP COLORS)
+     * 1. RACER COLOR PALETTES (10 DISTINCT COLORS FOR LARGE MULTI-USER ROOMS)
      * =========================================================================
      */
     const RACER_STYLES = [
@@ -617,17 +484,25 @@
       { id: 'emerald', label: 'Hijau Emerald', kartHex: 0x059669, trimHex: 0xFFFFFF, capHex: 0x065F46, cssBg: '#059669', cssBorder: '#A7F3D0' },
       { id: 'violet',  label: 'Ungu Violet',   kartHex: 0x7C3AED, trimHex: 0xFBBF24, capHex: 0x5B21B6, cssBg: '#7C3AED', cssBorder: '#FDE68A' },
       { id: 'amber',   label: 'Oranye Amber',  kartHex: 0xEA580C, trimHex: 0x14213D, capHex: 0x9A3412, cssBg: '#EA580C', cssBorder: '#14213D' },
-      { id: 'teal',    label: 'Tosca Teal',    kartHex: 0x0D9488, trimHex: 0xFDE047, capHex: 0x115E59, cssBg: '#0D9488', cssBorder: '#FEF08A' }
+      { id: 'teal',    label: 'Tosca Teal',    kartHex: 0x0D9488, trimHex: 0xFDE047, capHex: 0x115E59, cssBg: '#0D9488', cssBorder: '#FEF08A' },
+      { id: 'pink',    label: 'Magenta Pink',  kartHex: 0xDB2777, trimHex: 0xFFFFFF, capHex: 0x9D174D, cssBg: '#DB2777', cssBorder: '#FBCFE8' },
+      { id: 'sky',     label: 'Biru Langit',   kartHex: 0x0284C7, trimHex: 0xFACC15, capHex: 0x075985, cssBg: '#0284C7', cssBorder: '#FEF08A' },
+      { id: 'lime',    label: 'Hijau Lime',    kartHex: 0x65A30D, trimHex: 0x14213D, capHex: 0x3F6212, cssBg: '#65A30D', cssBorder: '#14213D' },
+      { id: 'slate',   label: 'Silver Metal',  kartHex: 0x475569, trimHex: 0x38BDF8, capHex: 0x1E293B, cssBg: '#475569', cssBorder: '#38BDF8' }
     ];
 
     /**
      * =========================================================================
-     * 2. WEB AUDIO API SOUND ENGINE (PROCEDURAL SFX & THUNDER)
+     * 2. DYNAMIC WEB AUDIO SYNTHESIZER (ADAPTIVE BACKSOUND + SFX, NO MP3 URLS)
      * =========================================================================
      */
     const audio = {
       ctx: null,
       muted: false,
+      bgmMood: 'lobby', // lobby | race_upbeat | race_storm | quiz | danger | victory
+      bgmTimer: null,
+      stepIdx: 0,
+
       init() {
         if (!this.ctx) {
           const AC = window.AudioContext || window.webkitAudioContext;
@@ -636,7 +511,11 @@
         if (this.ctx && this.ctx.state === 'suspended') {
           this.ctx.resume();
         }
+        if (!this.bgmTimer) {
+          this.startBgmLoop();
+        }
       },
+
       toggleMute() {
         this.muted = !this.muted;
         const icon = this.muted ? '🔇' : '🔊';
@@ -644,8 +523,106 @@
         const hBtn = document.getElementById('hud-sound-btn');
         if (mIcon) mIcon.textContent = icon;
         if (hBtn) hBtn.textContent = icon;
-        if (!this.muted) this.play('click');
+        if (!this.muted) {
+          this.init();
+          this.play('click');
+        }
       },
+
+      setMood(mood) {
+        if (this.bgmMood !== mood) {
+          this.bgmMood = mood;
+          this.stepIdx = 0;
+        }
+      },
+
+      startBgmLoop() {
+        // 16th-note adaptive sequencer running cleanly in Web Audio API
+        const tick = () => {
+          let stepMs = 210;
+          if (this.bgmMood === 'race_upbeat') stepMs = 155;
+          else if (this.bgmMood === 'race_storm') stepMs = 148;
+          else if (this.bgmMood === 'danger') stepMs = 128;
+          else if (this.bgmMood === 'quiz') stepMs = 260;
+          else if (this.bgmMood === 'victory') stepMs = 175;
+
+          this.playBgmStep();
+          this.bgmTimer = setTimeout(tick, stepMs);
+        };
+        tick();
+      },
+
+      playBgmStep() {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const i = this.stepIdx % 16;
+        this.stepIdx++;
+
+        // Musical patterns per mood (frequencies in Hz)
+        const patterns = {
+          lobby: {
+            lead: [523.25, 0, 659.25, 0, 783.99, 0, 659.25, 587.33, 523.25, 0, 493.88, 0, 392.00, 0, 440.00, 0],
+            bass: [130.81, 0, 0, 130.81, 164.81, 0, 0, 164.81, 174.61, 0, 0, 174.61, 196.00, 0, 196.00, 0],
+            wave: 'triangle', vol: 0.032
+          },
+          race_upbeat: {
+            lead: [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 783.99, 0, 587.33, 739.99, 880.00, 1174.66, 880.00, 739.99, 783.99, 0],
+            bass: [130.81, 130.81, 196.00, 130.81, 146.83, 146.83, 220.00, 146.83, 164.81, 164.81, 246.94, 164.81, 196.00, 196.00, 293.66, 196.00],
+            wave: 'square', vol: 0.025
+          },
+          race_storm: {
+            lead: [440.00, 0, 523.25, 493.88, 440.00, 0, 392.00, 415.30, 440.00, 523.25, 659.25, 587.33, 523.25, 493.88, 415.30, 0],
+            bass: [110.00, 110.00, 164.81, 110.00, 110.00, 110.00, 146.83, 110.00, 87.31, 87.31, 130.81, 87.31, 82.41, 82.41, 123.47, 82.41],
+            wave: 'sawtooth', vol: 0.024
+          },
+          quiz: {
+            lead: [392.00, 0, 493.88, 0, 587.33, 0, 523.25, 0, 440.00, 0, 523.25, 0, 493.88, 0, 392.00, 0],
+            bass: [130.81, 0, 0, 0, 146.83, 0, 0, 0, 164.81, 0, 0, 0, 196.00, 0, 0, 0],
+            wave: 'sine', vol: 0.036
+          },
+          danger: {
+            lead: [466.16, 440.00, 466.16, 0, 523.25, 493.88, 523.25, 0, 587.33, 554.37, 587.33, 659.25, 587.33, 523.25, 466.16, 0],
+            bass: [110.00, 116.54, 110.00, 116.54, 110.00, 116.54, 110.00, 116.54, 130.81, 138.59, 130.81, 138.59, 146.83, 138.59, 130.81, 116.54],
+            wave: 'sawtooth', vol: 0.028
+          },
+          victory: {
+            lead: [523.25, 659.25, 783.99, 1046.5, 0, 783.99, 1046.5, 0, 587.33, 739.99, 880.00, 1174.66, 1046.5, 0, 1046.5, 0],
+            bass: [130.81, 0, 196.00, 0, 130.81, 0, 196.00, 0, 146.83, 0, 220.00, 0, 130.81, 196.00, 261.63, 0],
+            wave: 'triangle', vol: 0.038
+          }
+        };
+
+        const p = patterns[this.bgmMood] || patterns.lobby;
+        const leadFreq = p.lead[i];
+        const bassFreq = p.bass[i];
+
+        if (leadFreq > 0) {
+          const o = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          o.type = p.wave;
+          o.frequency.setValueAtTime(leadFreq, now);
+          g.gain.setValueAtTime(p.vol, now);
+          g.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+          o.connect(g);
+          g.connect(this.ctx.destination);
+          o.start(now);
+          o.stop(now + 0.145);
+        }
+
+        if (bassFreq > 0) {
+          const ob = this.ctx.createOscillator();
+          const gb = this.ctx.createGain();
+          ob.type = 'triangle';
+          ob.frequency.setValueAtTime(bassFreq, now);
+          gb.gain.setValueAtTime(p.vol * 1.15, now);
+          gb.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+          ob.connect(gb);
+          gb.connect(this.ctx.destination);
+          ob.start(now);
+          ob.stop(now + 0.165);
+        }
+      },
+
       play(type) {
         if (this.muted) return;
         try {
@@ -663,6 +640,25 @@
             g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
             o.connect(g); g.connect(this.ctx.destination);
             o.start(now); o.stop(now + 0.075);
+          } else if (type === 'beep') {
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(660, now);
+            g.gain.setValueAtTime(0.12, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            o.connect(g); g.connect(this.ctx.destination);
+            o.start(now); o.stop(now + 0.19);
+          } else if (type === 'go') {
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            o.type = 'square';
+            o.frequency.setValueAtTime(880, now);
+            o.frequency.exponentialRampToValueAtTime(1174.66, now + 0.25);
+            g.gain.setValueAtTime(0.12, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            o.connect(g); g.connect(this.ctx.destination);
+            o.start(now); o.stop(now + 0.3);
           } else if (type === 'checkpoint') {
             [587.33, 880, 1174.66].forEach((f, idx) => {
               const o = this.ctx.createOscillator();
@@ -679,7 +675,7 @@
             const g = this.ctx.createGain();
             o.type = 'sawtooth';
             o.frequency.setValueAtTime(180, now);
-            o.frequency.exponentialRampToValueAtTime(620, now + 0.35);
+            o.frequency.exponentialRampToValueAtTime(640, now + 0.35);
             g.gain.setValueAtTime(0.1, now);
             g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
             o.connect(g); g.connect(this.ctx.destination);
@@ -716,16 +712,6 @@
               o.connect(g); g.connect(this.ctx.destination);
               o.start(now + idx * 0.11); o.stop(now + idx * 0.11 + 0.11);
             });
-          } else if (type === 'thunder') {
-            const o = this.ctx.createOscillator();
-            const g = this.ctx.createGain();
-            o.type = 'sawtooth';
-            o.frequency.setValueAtTime(95, now);
-            o.frequency.exponentialRampToValueAtTime(32, now + 0.65);
-            g.gain.setValueAtTime(0.12, now);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-            o.connect(g); g.connect(this.ctx.destination);
-            o.start(now); o.stop(now + 0.72);
           }
         } catch (e) {}
       }
@@ -733,26 +719,32 @@
 
     /**
      * =========================================================================
-     * 3. FULL 30-QUESTION BANK ACROSS 4 UNIQUE CIRCUITS (FROM sbr_hm_v2.html)
+     * 3. FULL 30-QUESTION BANK ACROSS 4 LEVELS & LEVEL 3 CONTROL CARDS
      * =========================================================================
      */
+    const LEVEL3_CONTROL_CARDS = [
+      { id: 'emergency_fund', icon: '💰', title: 'Dana Darurat 3x', desc: 'Cadangan likuiditas instan' },
+      { id: 'insurance', icon: '🛡️', title: 'Asuransi Aset', desc: 'Transfer risiko kerugian' },
+      { id: 'budget_rule', icon: '📊', title: 'Aturan 50-30-20', desc: 'Disiplin batas cicilan' },
+      { id: 'ojk_check', icon: '🔍', title: 'Cek Legal & Logis', desc: 'Filter investasi bodong' }
+    ];
+
     const TRACK_LEVELS = [
       {
         id: 1,
         name: 'Pagi yang Tidak Pasti',
-        subtitle: 'Perumahan Asri, SPBU Merah & Warung Sarapan',
+        subtitle: 'Sirkuit Pagi Hari • Jalan Raya & Cuaca',
         focus: 'Konsep 4T & Likelihood × Impact',
         badge: 'LEVEL 1 • 8 CHECKPOINT',
         badgeClass: 'bg-blue-100 text-blue-800',
         theme: {
-          skyTop: '#38BDF8', skyBottom: '#E0F2FE', fogColor: 0xE0F2FE,
-          groundColor: 0x4D7C0F, roadColor: 0x1F2937, curbA: 0xEF4444, curbB: 0xFFFFFF,
-          ambientIntensity: 0.78, sunColor: 0xFFFBEB, rain: false, night: false, water: false
+          skyTop: '#60A5FA', skyBottom: '#DBEAFE', fogColor: 0xDBEAFE,
+          groundColor: 0x4D7C0F, roadColor: 0x1F2937, curbA: 0xEF4444, curbB: 0xF8FAFC,
+          ambientIntensity: 0.74, sunColor: 0xFFFBEB, rain: false, night: false
         },
-        // Gentle sweeping suburban loop
         waypoints: [
-          [0, 68], [54, 68], [86, 36], [86, -24], [52, -64],
-          [0, -48], [-52, -66], [-86, -26], [-82, 36], [-48, 68]
+          [0, 68], [58, 68], [88, 34], [88, -24], [52, -64],
+          [0, -44], [-52, -66], [-88, -26], [-84, 34], [-50, 68]
         ],
         questions: [
           {
@@ -786,7 +778,7 @@
             ]
           },
           {
-            id: 'L1Q4', place: 'SPBU Merah Jalan Raya', concept: 'Likelihood vs Impact',
+            id: 'L1Q4', place: 'SPBU Jalan Raya', concept: 'Likelihood vs Impact',
             text: 'Indikator bahan bakar tinggal 1 bar berkedip. SPBU yang dilewati sedang antre 10 menit, dan kantor berjarak 12 km lagi tanpa angkutan umum.',
             options: [
               { label: 'Antre mengisi bahan bakar sekarang walau terpotong waktu 10 menit', quality: 'best', strategy: 'Mitigasi (Treat)', term: 'Likelihood vs Impact', feedback: 'Tepat! Mengorbankan 10 menit pasti jauh lebih baik dibanding risiko mogok yang bisa membuatmu terlambat 1 jam.' },
@@ -806,7 +798,7 @@
             ]
           },
           {
-            id: 'L1Q6', place: 'Warung Sarapan', concept: 'Risiko Inheren',
+            id: 'L1Q6', place: 'Area Sarapan', concept: 'Risiko Inheren',
             text: 'Perut lapar sebelum briefing pukul 08.00. Ada warung baru yang sangat ramai, namun air cucian piringnya keruh dan makanannya dibiarkan terbuka tanpa penutup.',
             options: [
               { label: 'Membungkus sarapan dari warung langganan yang bersih dan searah, lalu memakannya di kantor sebelum briefing', quality: 'best', strategy: 'Hindari (Avoid)', term: 'Evaluasi Risiko Inheren', feedback: 'Tepat! Popularitas (ramai) tidak menghilangkan risiko inheren kebersihan.' },
@@ -826,7 +818,7 @@
             ]
           },
           {
-            id: 'L1Q8', place: 'Gerbang Kantor BPR', concept: 'Hindari (Avoid)',
+            id: 'L1Q8', place: 'Dekat Kantor BPR', concept: 'Hindari (Avoid)',
             text: 'Rekan kerja meminta dibonceng menuju kantor, namun ia tidak membawa helm cadangan dan rute masih melewati jalan protokol berpolisi.',
             options: [
               { label: 'Menolak dengan sopan untuk membonceng tanpa helm dan membantunya memesankan ojek online berhelm', quality: 'best', strategy: 'Hindari (Avoid)', term: 'Hindari (Avoid)', feedback: 'Sangat bijak! Menolak aktivitas yang melanggar standar keselamatan adalah inti dari strategi Hindari (Avoid).' },
@@ -840,19 +832,18 @@
       {
         id: 2,
         name: 'Hari Sibuk di Kantor BPR',
-        subtitle: 'Distrik Perkantoran Kaca Biru • Tikungan Tajam S-Curve',
+        subtitle: 'Sirkuit Distrik Finansial • Operasional & Siber',
         focus: 'Risiko Operasional, TI/Siber & Kepatuhan',
         badge: 'LEVEL 2 • 8 CHECKPOINT',
         badgeClass: 'bg-amber-100 text-amber-800',
         theme: {
-          skyTop: '#1E40AF', skyBottom: '#BFDBFE', fogColor: 0xCBD5E1,
-          groundColor: 0x475569, roadColor: 0x0F172A, curbA: 0xF59E0B, curbB: 0x1E3159,
-          ambientIntensity: 0.78, sunColor: 0xFFFFFF, rain: false, night: false, water: false
+          skyTop: '#334155', skyBottom: '#CBD5E1', fogColor: 0xCBD5E1,
+          groundColor: 0x64748B, roadColor: 0x0F172A, curbA: 0xF59E0B, curbB: 0x1E3159,
+          ambientIntensity: 0.76, sunColor: 0xFFFFFF, rain: false, night: false
         },
-        // Urban S-Curve & Hairpin Circuit
         waypoints: [
-          [0, 72], [72, 72], [92, 32], [44, 14], [92, -18],
-          [84, -70], [18, -72], [-14, -22], [-68, -70], [-92, -16], [-56, 18], [-86, 66]
+          [0, 70], [66, 70], [92, 22], [62, -24], [90, -66],
+          [16, -72], [-22, -32], [-74, -66], [-92, -10], [-64, 60]
         ],
         questions: [
           {
@@ -940,23 +931,22 @@
       {
         id: 3,
         name: 'Urusan Uang & Komitmen',
-        subtitle: 'Tepi Danau Senja, Kafe Hangat & Pepohonan Palem',
+        subtitle: 'Sirkuit Senja & Danau Kota • Kredit & Likuiditas',
         focus: 'Risiko Kredit 5C, Likuiditas & Konsentrasi',
         badge: 'LEVEL 3 • 8 CHECKPOINT',
         badgeClass: 'bg-emerald-100 text-emerald-800',
         theme: {
-          skyTop: '#4C1D95', skyBottom: '#FB923C', fogColor: 0xFDBA74,
-          groundColor: 0x365314, roadColor: 0x27272A, curbA: 0xF97316, curbB: 0xFEF3C7,
-          ambientIntensity: 0.72, sunColor: 0xFB923C, rain: false, night: false, water: true
+          skyTop: '#4C1D95', skyBottom: '#FDBA74', fogColor: 0xFDBA74,
+          groundColor: 0x3F6212, roadColor: 0x27272A, curbA: 0xF97316, curbB: 0xFEF3C7,
+          ambientIntensity: 0.70, sunColor: 0xFB923C, rain: false, night: false
         },
-        // Scenic Lakeside Winding Coastal Circuit
         waypoints: [
-          [0, 66], [62, 62], [90, 20], [50, -10], [88, -56],
-          [28, -76], [-28, -72], [-88, -44], [-58, 4], [-86, 50]
+          [0, 68], [60, 60], [90, 18], [54, -18], [88, -60],
+          [24, -76], [-34, -68], [-88, -36], [-58, 4], [-86, 50]
         ],
         questions: [
           {
-            id: 'L3Q1', place: 'Kafe Tepi Danau Senja', concept: 'Risiko Kredit (Character)',
+            id: 'L3Q1', place: 'Warung Kopi Sore', concept: 'Risiko Kredit (Character)',
             text: 'Teman lama mengajak ngopi dan ingin meminjam uang Rp3 juta untuk "modal usaha", padahal ia sudah 2 kali telat mengembalikan pinjaman sebelumnya.',
             options: [
               { label: 'Menolak dengan sopan, atau hanya memberi nominal kecil sebatas yang rela hilang tanpa mengganggu arus kas', quality: 'best', strategy: 'Hindari / Batasi Eksposur', term: 'Analisis Character (5C)', feedback: 'Tepat! Dalam prinsip 5C kredit, rekam jejak pembayaran (Character) adalah indikator utama risiko gagal bayar.' },
@@ -1040,19 +1030,18 @@
       {
         id: 4,
         name: 'Ketika Krisis Datang',
-        subtitle: 'Sirkuit Badai Malam, Genangan Banjir & Posko Darurat',
+        subtitle: 'Sirkuit Badai Malam • Banjir & Business Continuity',
         focus: 'Risiko Terintegrasi & Business Continuity (BCM)',
         badge: 'LEVEL 4 • 6 CHECKPOINT',
         badgeClass: 'bg-red-100 text-red-800',
         theme: {
-          skyTop: '#020617', skyBottom: '#0F172A', fogColor: 0x090D16,
+          skyTop: '#020617', skyBottom: '#1E293B', fogColor: 0x0F172A,
           groundColor: 0x0C4A6E, roadColor: 0x1E293B, curbA: 0xF59E0B, curbB: 0x0284C7,
-          ambientIntensity: 0.52, sunColor: 0x38BDF8, rain: true, night: true, water: true
+          ambientIntensity: 0.56, sunColor: 0x38BDF8, rain: true, night: true
         },
-        // Dramatic Stormy Figure-8 / Technical Chicane Circuit
         waypoints: [
-          [0, 68], [74, 68], [94, 14], [48, -14], [86, -66],
-          [0, -76], [-86, -66], [-48, -14], [-94, 14], [-74, 68]
+          [0, 66], [70, 66], [90, 0], [60, -66],
+          [-60, -66], [-90, 0], [-70, 66]
         ],
         questions: [
           {
@@ -1121,7 +1110,7 @@
 
     /**
      * =========================================================================
-     * 4. 3D KART & KAIA MASCOT BUILDER (WITH CUSTOM KART & CAP COLORS)
+     * 4. 3D KART & KAIA MASCOT BUILDER (SUPPORTS DYNAMIC SCALING)
      * =========================================================================
      */
     const builder3D = {
@@ -1149,7 +1138,7 @@
         const BLUE = 0x3B93E8;
         const CAP_COLOR = styleObj ? styleObj.capHex : 0x1B2F6E;
         const capCss = '#' + CAP_COLOR.toString(16).padStart(6, '0');
-        const ball = new THREE.SphereGeometry(1, 20, 16);
+        const ball = new THREE.SphereGeometry(1, 18, 14);
 
         const blob = (color, sx, sy, sz, x, y, z, parent, opts = { roughness: 0.5 }) => {
           const m = new THREE.Mesh(ball, new THREE.MeshStandardMaterial({ color, ...opts }));
@@ -1176,7 +1165,7 @@
         rig.add(body);
 
         const bodyMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(1, 30, 22),
+          new THREE.SphereGeometry(1, 24, 18),
           new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: skin, roughness: 0.5 })
         );
         bodyMesh.castShadow = true;
@@ -1191,7 +1180,7 @@
         });
 
         const beak = new THREE.Mesh(
-          new THREE.ConeGeometry(0.2, 0.3, 18),
+          new THREE.ConeGeometry(0.2, 0.3, 16),
           new THREE.MeshStandardMaterial({ color: 0xFBBF24, roughness: 0.3 })
         );
         beak.position.set(0, 0.09, 1.06);
@@ -1199,7 +1188,7 @@
         beak.scale.set(1.35, 1, 0.55);
         body.add(beak);
 
-        // Cap with 'universalbpr' logo
+        // Custom Colored Cap with 'universalbpr' branding
         const logoTex = this.canvasTex(512, 128, ctx => {
           ctx.fillStyle = capCss;
           ctx.fillRect(0, 0, 512, 128);
@@ -1225,14 +1214,14 @@
         body.add(cap);
 
         const capDome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.76, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+          new THREE.SphereGeometry(0.76, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
           new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: logoTex, roughness: 0.6 })
         );
         capDome.scale.y = 0.82;
         cap.add(capDome);
 
         const brim = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.8, 0.8, 0.07, 24, 1, false, -Math.PI / 2, Math.PI),
+          new THREE.CylinderGeometry(0.8, 0.8, 0.07, 20, 1, false, -Math.PI / 2, Math.PI),
           new THREE.MeshStandardMaterial({ color: CAP_COLOR, roughness: 0.6 })
         );
         brim.position.set(0, 0.02, 0.14);
@@ -1250,9 +1239,11 @@
         return { group: g, rig, body };
       },
 
-      createKaiaKart(styleObj) {
+      createKaiaKart(styleObj, kartScale = 1.0) {
         const st = styleObj || RACER_STYLES[0];
         const root = new THREE.Group();
+        root.scale.setScalar(kartScale);
+
         const chassis = new THREE.Group();
         root.add(chassis);
 
@@ -1300,14 +1291,14 @@
         steerCol.rotation.x = -0.55;
         chassis.add(steerCol);
 
-        const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 10, 18), matTire);
+        const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 10, 16), matTire);
         steerWheel.position.set(0, 1.18, 0.68);
         steerWheel.rotation.x = -0.55;
         chassis.add(steerWheel);
 
         const flames = [];
         [-0.45, 0.45].forEach(x => {
-          const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.75, 12), matChrome);
+          const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.75, 10), matChrome);
           pipe.position.set(x, 0.82, -1.85);
           pipe.rotation.x = Math.PI / 2 - 0.22;
           chassis.add(pipe);
@@ -1337,12 +1328,12 @@
           const wg = new THREE.Group();
           wg.position.set(wx, wy, wz);
 
-          const tire = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, wid, 18), matTire);
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, wid, 16), matTire);
           tire.rotation.z = Math.PI / 2;
           tire.castShadow = true;
           wg.add(tire);
 
-          const rim = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.52, rad * 0.52, wid + 0.03, 12), matTrim);
+          const rim = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.52, rad * 0.52, wid + 0.03, 10), matTrim);
           rim.rotation.z = Math.PI / 2;
           wg.add(rim);
 
@@ -1356,7 +1347,7 @@
         chassis.add(kaia.group);
 
         const shieldMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(2.45, 20, 16),
+          new THREE.SphereGeometry(2.45, 18, 14),
           new THREE.MeshBasicMaterial({ color: 0x38BDF8, transparent: true, opacity: 0.26 })
         );
         shieldMesh.position.set(0, 1.15, 0);
@@ -1366,14 +1357,14 @@
         const fxGroup = new THREE.Group();
         root.add(fxGroup);
         const damageParticles = [];
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < 14; i++) {
           const p = new THREE.Mesh(
             new THREE.SphereGeometry(0.28, 8, 8),
             new THREE.MeshBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.85 })
           );
           p.visible = false;
           fxGroup.add(p);
-          damageParticles.push({ mesh: p, phase: i / 16 });
+          damageParticles.push({ mesh: p, phase: i / 14 });
         }
 
         return { root, chassis, kaia, wheels, flames, shieldMesh, damageParticles, steerWheel };
@@ -1382,15 +1373,26 @@
 
     /**
      * =========================================================================
-     * 5. MULTI-USER LOBBY CONTROLLER
+     * 5. PEERJS AUTOMATIC ROOM COORDINATOR (STATIC GITHUB PAGES MULTI-USER)
+     *    - Zero manual host setup! First player in Room claims deterministic
+     *      coordinator slot; subsequent players auto-connect & relay via hub.
+     *    - Supports up to 16+ concurrent players + simultaneous Start!
      * =========================================================================
      */
     const lobby = {
+      myId: 'u_' + Math.random().toString(36).slice(2, 9),
       playerName: 'KAIA_User',
       selectedColorId: 'navy',
-      roomCode: 'BPR-01',
-      remotePlayers: [],
+      roomCode: 'BPR1',
+      selectedL3Shields: [],
+
+      peer: null,
+      isCoordinator: false,
+      hubConn: null,           // Guest -> Coordinator connection
+      guestConns: new Map(),   // Coordinator -> Guest connections
+      peersMap: new Map(),     // All known peers in room { id, name, colorId, trackId, progress, wrongCount, finished, finishTime, lastSeen }
       heartbeatTimer: null,
+      broadcastChannel: null,  // Same-browser tab fallback
 
       init() {
         const randNum = Math.floor(10 + Math.random() * 89);
@@ -1399,23 +1401,14 @@
         if (nameInput) nameInput.value = this.playerName;
 
         this.renderColorSwatches();
-        this.renderRoster();
-        this.joinOrSyncRoom(true);
-      },
-
-      onBackendReady() {
-        const badge = document.getElementById('sync-status-badge');
-        if (badge) {
-          badge.textContent = '🌐 Online Multi-User Aktif';
-          badge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold';
-        }
-        this.joinOrSyncRoom(true);
+        this.renderL3ShieldPicker();
+        this.connectRoom(true);
       },
 
       renderColorSwatches() {
         const grid = document.getElementById('color-swatch-grid');
         if (!grid) return;
-        grid.innerHTML = RACER_STYLES.map(st => {
+        grid.innerHTML = RACER_STYLES.slice(0, 6).map(st => {
           const active = st.id === this.selectedColorId;
           return `
             <button type="button" onclick="lobby.selectColor('${st.id}')" title="${st.label}"
@@ -1431,94 +1424,336 @@
         audio.play('click');
         this.selectedColorId = id;
         this.renderColorSwatches();
-        this.updateProfile();
+        this.updateLocalProfile();
         if (window.game && window.game.state === 'menu') {
           window.game.loadTrack(window.game.selectedTrackId, true);
         }
       },
 
-      updateProfile() {
-        const inp = document.getElementById('input-player-name');
-        const clean = (inp?.value || '').trim();
-        this.playerName = clean || 'KAIA_Player';
-        this.renderRoster();
-        this.pushLobbyPresence();
+      renderL3ShieldPicker() {
+        const box = document.getElementById('l3-shield-options');
+        const counter = document.getElementById('l3-shield-counter');
+        if (!box) return;
+        if (counter) counter.textContent = `${this.selectedL3Shields.length}/2 Terpilih`;
+
+        box.innerHTML = LEVEL3_CONTROL_CARDS.map(c => {
+          const selected = this.selectedL3Shields.includes(c.id);
+          return `
+            <button type="button" onclick="lobby.toggleL3Shield('${c.id}')"
+              class="p-2 rounded-xl border-2 text-left transition-all cursor-pointer ${selected ? 'border-emerald-600 bg-white shadow-sm' : 'border-emerald-200/80 bg-emerald-100/50 opacity-85'}">
+              <div class="text-sm leading-none">${c.icon}</div>
+              <div class="text-[10px] font-extrabold text-navy mt-1 leading-tight">${c.title}</div>
+            </button>
+          `;
+        }).join('');
       },
 
-      joinOrSyncRoom(silent = false) {
+      toggleL3Shield(id) {
+        audio.play('click');
+        const idx = this.selectedL3Shields.indexOf(id);
+        if (idx >= 0) {
+          this.selectedL3Shields.splice(idx, 1);
+        } else {
+          if (this.selectedL3Shields.length >= 2) this.selectedL3Shields.shift();
+          this.selectedL3Shields.push(id);
+        }
+        this.renderL3ShieldPicker();
+      },
+
+      updateLocalProfile() {
+        const inp = document.getElementById('input-player-name');
+        this.playerName = ((inp?.value || '').trim()) || 'KAIA_Player';
+        this.broadcastPacket({
+          type: 'presence',
+          id: this.myId,
+          name: this.playerName,
+          colorId: this.selectedColorId,
+          trackId: window.game ? window.game.selectedTrackId : 1,
+          state: window.game ? window.game.state : 'menu',
+          progress: window.game ? window.game.progressU : 0,
+          wrongCount: window.game ? window.game.wrongCount : 0,
+          finished: window.game ? window.game.passedFinish : false,
+          finishTime: window.game ? window.game.finishTime : 0
+        });
+        this.renderRoster();
+      },
+
+      setNetBadge(text, ok = true) {
+        const pill = document.getElementById('net-status-pill');
+        if (!pill) return;
+        pill.textContent = text;
+        pill.className = ok
+          ? 'px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wider'
+          : 'px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-extrabold uppercase tracking-wider';
+      },
+
+      cleanupNetwork() {
+        if (this.heartbeatTimer) {
+          clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = null;
+        }
+        if (this.hubConn) {
+          try { this.hubConn.close(); } catch (e) {}
+          this.hubConn = null;
+        }
+        this.guestConns.forEach(c => { try { c.close(); } catch (e) {} });
+        this.guestConns.clear();
+        this.peersMap.clear();
+        if (this.peer) {
+          try { this.peer.destroy(); } catch (e) {}
+          this.peer = null;
+        }
+        if (this.broadcastChannel) {
+          try { this.broadcastChannel.close(); } catch (e) {}
+          this.broadcastChannel = null;
+        }
+      },
+
+      connectRoom(silent = false) {
         if (!silent) audio.play('click');
         const rInp = document.getElementById('input-room-code');
-        this.roomCode = ((rInp?.value || 'BPR-01').trim().toUpperCase()) || 'BPR-01';
+        this.roomCode = ((rInp?.value || 'BPR1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')) || 'BPR1';
         if (rInp) rInp.value = this.roomCode;
 
-        const rLbl = document.getElementById('room-code-label');
-        if (rLbl) rLbl.textContent = this.roomCode;
+        const ctaLbl = document.getElementById('cta-room-label');
+        if (ctaLbl) ctaLbl.textContent = this.roomCode;
 
-        if (window.multiplayerBackend && window.multiplayerBackend.enabled) {
-          window.multiplayerBackend.subscribeRoom(this.roomCode, (players) => {
-            this.remotePlayers = players.filter(p => p.id !== window.multiplayerBackend.userId);
-            this.renderRoster();
-            if (window.game && window.game.state === 'racing') {
-              window.game.syncRemoteRacers(this.remotePlayers);
+        this.cleanupNetwork();
+        this.setNetBadge(`Menghubungkan Room ${this.roomCode}...`, false);
+
+        // Same-browser tab fallback via BroadcastChannel
+        if ('BroadcastChannel' in window) {
+          this.broadcastChannel = new BroadcastChannel(`kaia_kart_${this.roomCode}`);
+          this.broadcastChannel.onmessage = (ev) => this.handleIncomingPacket(ev.data, null);
+        }
+
+        // Cross-device WebRTC via PeerJS (Deterministic Hub ID per Room)
+        if (typeof Peer !== 'undefined') {
+          const hubId = `kaia-bpr-room-${this.roomCode}-hub`;
+          this.tryClaimCoordinator(hubId);
+        } else {
+          this.setNetBadge(`Room ${this.roomCode} (Mode Lokal)`, true);
+        }
+
+        this.renderRoster();
+        this.heartbeatTimer = setInterval(() => {
+          this.pruneStalePeers();
+          this.updateLocalProfile();
+        }, 1800);
+      },
+
+      tryClaimCoordinator(hubId) {
+        // Attempt to claim deterministic Room Hub ID; if already taken, automatically connect as Guest!
+        const p = new Peer(hubId, { debug: 0 });
+        this.peer = p;
+
+        p.on('open', () => {
+          this.isCoordinator = true;
+          this.setNetBadge(`🌐 Room ${this.roomCode} Terhubung (Auto-Hub)`, true);
+          this.updateLocalProfile();
+        });
+
+        p.on('connection', (conn) => {
+          this.guestConns.set(conn.peer, conn);
+          conn.on('data', (data) => {
+            this.handleIncomingPacket(data, conn.peer);
+            // Relay packet to all other connected guests in the room
+            this.guestConns.forEach((otherConn, peerId) => {
+              if (peerId !== conn.peer && otherConn.open) {
+                try { otherConn.send(data); } catch (e) {}
+              }
+            });
+          });
+          conn.on('close', () => {
+            this.guestConns.delete(conn.peer);
+            this.pruneStalePeers();
+          });
+        });
+
+        p.on('error', (err) => {
+          if (err && err.type === 'unavailable-id') {
+            // Room Hub already exists -> connect seamlessly as a Guest!
+            try { p.destroy(); } catch (e) {}
+            this.connectAsGuest(hubId);
+          } else {
+            this.setNetBadge(`Room ${this.roomCode} Siap`, true);
+          }
+        });
+      },
+
+      connectAsGuest(hubId) {
+        this.isCoordinator = false;
+        const guestPeer = new Peer(undefined, { debug: 0 });
+        this.peer = guestPeer;
+
+        guestPeer.on('open', () => {
+          const conn = guestPeer.connect(hubId, { reliable: true });
+          this.hubConn = conn;
+
+          conn.on('open', () => {
+            this.setNetBadge(`🌐 Terhubung ke Room ${this.roomCode}`, true);
+            this.updateLocalProfile();
+          });
+
+          conn.on('data', (data) => {
+            this.handleIncomingPacket(data, hubId);
+          });
+
+          conn.on('close', () => {
+            // Coordinator disconnected -> automatically try to take over hub so room never dies!
+            this.setNetBadge(`Menyambung ulang Room ${this.roomCode}...`, false);
+            setTimeout(() => this.tryClaimCoordinator(hubId), 600);
+          });
+        });
+
+        guestPeer.on('error', () => {
+          this.setNetBadge(`Room ${this.roomCode} Aktif`, true);
+        });
+      },
+
+      broadcastPacket(packet) {
+        if (this.broadcastChannel) {
+          try { this.broadcastChannel.postMessage(packet); } catch (e) {}
+        }
+        if (this.isCoordinator) {
+          this.guestConns.forEach((conn) => {
+            if (conn.open) {
+              try { conn.send(packet); } catch (e) {}
             }
           });
-          this.pushLobbyPresence();
-          clearInterval(this.heartbeatTimer);
-          this.heartbeatTimer = setInterval(() => {
-            if (window.game && window.game.state === 'menu') {
-              this.pushLobbyPresence();
-            }
-          }, 4000);
-        } else {
+        } else if (this.hubConn && this.hubConn.open) {
+          try { this.hubConn.send(packet); } catch (e) {}
+        }
+      },
+
+      handleIncomingPacket(data, senderPeerId) {
+        if (!data || data.id === this.myId) return;
+
+        if (data.type === 'presence') {
+          this.peersMap.set(data.id, {
+            ...data,
+            lastSeen: Date.now()
+          });
+          if (window.game && window.game.state === 'menu') {
+            this.renderRoster();
+          } else if (window.game && (window.game.state === 'racing' || window.game.state === 'paused')) {
+            window.game.syncRemoteRacers(Array.from(this.peersMap.values()));
+          }
+        } else if (data.type === 'start_race') {
+          // Simultaneous start triggered by any player in the room!
+          if (window.game && window.game.state === 'menu') {
+            window.game.selectedTrackId = data.trackId || window.game.selectedTrackId;
+            window.game.renderTrackCards();
+            window.game.beginSynchronizedRace(data.rosterSnapshot || null);
+          }
+        }
+      },
+
+      pruneStalePeers() {
+        const now = Date.now();
+        let changed = false;
+        this.peersMap.forEach((val, key) => {
+          if (now - val.lastSeen > 8000) {
+            this.peersMap.delete(key);
+            changed = true;
+          }
+        });
+        if (changed && window.game && window.game.state === 'menu') {
           this.renderRoster();
         }
       },
 
-      pushLobbyPresence() {
-        if (!window.multiplayerBackend || !window.multiplayerBackend.enabled) return;
-        window.multiplayerBackend.pushState(this.roomCode, {
-          name: this.playerName,
-          colorId: this.selectedColorId,
-          trackId: window.game ? window.game.selectedTrackId : 1,
-          status: 'lobby',
-          progress: 0,
-          wrongCount: 0,
-          finished: false
+      getAllRoomParticipants() {
+        const myStyle = RACER_STYLES.find(s => s.id === this.selectedColorId) || RACER_STYLES[0];
+        const list = [
+          {
+            id: this.myId,
+            name: `${this.playerName} (Kamu)`,
+            rawName: this.playerName,
+            colorId: this.selectedColorId,
+            style: myStyle,
+            isSelf: true
+          }
+        ];
+
+        this.peersMap.forEach((p) => {
+          const st = RACER_STYLES.find(s => s.id === p.colorId) || RACER_STYLES[1];
+          list.push({
+            id: p.id,
+            name: p.name || 'Peserta',
+            rawName: p.name || 'Peserta',
+            colorId: p.colorId,
+            style: st,
+            isSelf: false
+          });
         });
+
+        // Deterministic sort by ID so starting grid order is identical across all phones!
+        list.sort((a, b) => a.id.localeCompare(b.id));
+        return list;
+      },
+
+      computeDynamicKartScale(totalRacersCount) {
+        // Dynamically scale down karts when many players join so the track never clogs!
+        if (totalRacersCount <= 3) return 1.0;
+        if (totalRacersCount <= 5) return 0.86;
+        if (totalRacersCount <= 8) return 0.74;
+        if (totalRacersCount <= 12) return 0.64;
+        return 0.56;
       },
 
       renderRoster() {
-        const list = document.getElementById('room-roster-list');
+        const listEl = document.getElementById('room-roster-list');
         const countEl = document.getElementById('room-player-count');
-        if (!list) return;
+        const scaleEl = document.getElementById('room-scale-hint');
+        if (!listEl) return;
 
-        const myStyle = RACER_STYLES.find(s => s.id === this.selectedColorId) || RACER_STYLES[0];
-        const all = [
-          { name: `${this.playerName} (Kamu)`, style: myStyle },
-          ...this.remotePlayers.map(rp => ({
-            name: rp.name || 'Pembalap',
-            style: RACER_STYLES.find(s => s.id === rp.colorId) || RACER_STYLES[1]
-          }))
-        ];
+        const humans = this.getAllRoomParticipants();
+        const fillBots = document.getElementById('chk-fill-bots')?.checked;
+        const estimatedTotal = fillBots ? Math.max(4, humans.length) : humans.length;
+        const scalePct = Math.round(this.computeDynamicKartScale(estimatedTotal) * 100);
 
-        if (countEl) countEl.textContent = all.length;
+        if (countEl) countEl.textContent = humans.length;
+        if (scaleEl) scaleEl.textContent = `Skala Mobil (${estimatedTotal} Kart): ${scalePct}%`;
 
-        list.innerHTML = all.map(item => `
-          <div class="flex items-center justify-between bg-white px-2.5 py-1 rounded-lg border border-slate-200/80">
-            <div class="flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full border border-slate-400 shrink-0" style="background:${item.style.cssBg}"></span>
-              <span class="font-bold text-navy truncate max-w-[135px]">${item.name}</span>
+        listEl.innerHTML = humans.map((item, idx) => `
+          <div class="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/90">
+            <div class="flex items-center gap-2 truncate">
+              <span class="text-[10px] font-black text-slate-400">#${idx + 1}</span>
+              <span class="w-3 h-3 rounded-full border border-slate-400 shrink-0" style="background:${item.style.cssBg}"></span>
+              <span class="font-bold text-navy truncate max-w-[145px]">${item.name}</span>
             </div>
-            <span class="text-[10px] font-bold text-slate-500">${item.style.label}</span>
+            <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full shrink-0">Siap ✓</span>
           </div>
         `).join('');
+      },
+
+      triggerStartForAll() {
+        audio.init();
+        audio.play('click');
+        this.updateLocalProfile();
+
+        const snapshot = this.getAllRoomParticipants().map(p => ({
+          id: p.id,
+          name: p.rawName,
+          colorId: p.colorId
+        }));
+
+        this.broadcastPacket({
+          type: 'start_race',
+          id: this.myId,
+          trackId: window.game.selectedTrackId,
+          rosterSnapshot: snapshot
+        });
+
+        window.game.beginSynchronizedRace(snapshot);
       }
     };
     window.lobby = lobby;
 
     /**
      * =========================================================================
-     * 6. CIRCULAR ANALOG JOYSTICK CONTROLLER (MANUAL GAS & STEER)
+     * 6. ROUND ANALOG VIRTUAL JOYSTICK (NO AUTO-GAS)
      * =========================================================================
      */
     const joystick = {
@@ -1526,8 +1761,8 @@
       knob: null,
       active: false,
       pointerId: null,
-      throttle: 0,
-      steer: 0,
+      throttle: 0, // [-1..1] (+1 = forward gas, -1 = brake/reverse)
+      steer: 0,    // [-1..1] (-1 = left, +1 = right)
 
       init() {
         this.zone = document.getElementById('joystick-zone');
@@ -1575,7 +1810,6 @@
         }
 
         this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-
         this.steer = Math.abs(dx / maxR) < 0.12 ? 0 : (dx / maxR);
         this.throttle = Math.abs(-dy / maxR) < 0.12 ? 0 : (-dy / maxR);
       },
@@ -1593,12 +1827,12 @@
 
     /**
      * =========================================================================
-     * 7. MAIN 3D RACING, CHECKPOINT, ENVIRONMENT & MULTIPLAYER ENGINE
+     * 7. MAIN 3D RACING, CHECKPOINT, DYNAMIC SCALING & HEATMAP ENGINE
      * =========================================================================
      */
     const game = {
       selectedTrackId: 1,
-      state: 'menu', // menu | racing | paused | finished
+      state: 'menu', // menu | countdown | racing | paused | finished
 
       scene: null,
       camera: null,
@@ -1606,14 +1840,15 @@
       clock: null,
       trackCurve: null,
       rainPoints: null,
-      waterMesh: null,
       lightningLight: null,
-      lightningTimer: 3.5,
+      lightningTimer: 0,
 
+      // Checkpoints (1 Checkpoint Gate = 1 Exact Question)
       checkpoints: [],
 
       // Local Player Kart State
       kartObj: null,
+      kartScale: 1.0,
       pos: new THREE.Vector3(0, 0, 68),
       heading: Math.PI / 2,
       speed: 0,
@@ -1623,21 +1858,19 @@
       finishTime: 0,
       raceStartTime: 0,
 
-      // Buffs & Escalating Vehicle Damage (1x Flat, 2x Smoke, 3x Fire, 4x Severe Breakdown)
+      // Buffs & Escalating Vehicle Damage
       nitroTimer: 0,
       storedNitros: 0,
-      hasShield: false,
-      wrongCount: 0,
+      shieldCharges: 0,
+      wrongCount: 0, // 0=Prima, 1=Ban Kempes (-20%), 2=Mesin Berasap (-35%), 3=Mobil Terbakar (-50%), 4+=Mogok Berat (-65%)
       slipTimer: 0,
 
-      // Quiz, Score & Progression
+      // Quiz & Score
       score: 0,
-      totalAccumulatedScore: 0,
-      completedLevels: {}, // { 1: { stars, score }, ... }
       answeredLog: [],
       activeCheckpoint: null,
 
-      // Rivals (Remote Real Users + AI Bots)
+      // Other Racers (Remote Real Users + Optional AI Bots)
       rivals: [],
       lastSyncPush: 0,
 
@@ -1651,38 +1884,37 @@
         this.bindKeyboard();
         lobby.init();
         this.loadTrack(this.selectedTrackId, true);
+        audio.setMood('lobby');
         this.animate();
       },
 
       renderTrackCards() {
         const grid = document.getElementById('track-selector-grid');
-        const doneCountEl = document.getElementById('lobby-completed-count');
-        if (doneCountEl) doneCountEl.textContent = Object.keys(this.completedLevels).length;
         if (!grid) return;
-
         grid.innerHTML = TRACK_LEVELS.map(t => {
           const active = t.id === this.selectedTrackId;
-          const comp = this.completedLevels[t.id];
-          const starsHtml = comp
-            ? `<span class="text-amber-500 text-xs">${'★'.repeat(comp.stars)}${'☆'.repeat(3 - comp.stars)}</span>`
-            : '';
           return `
             <div onclick="game.selectTrack(${t.id})"
               class="cursor-pointer p-3 rounded-2xl border-2 transition-all flex flex-col justify-between ${active ? 'border-amber-500 bg-amber-50/90 shadow-md scale-[1.01]' : 'border-slate-200 bg-white hover:border-navy'}">
               <div>
                 <div class="flex items-center justify-between gap-1 mb-1">
                   <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${t.badgeClass}">${t.badge}</span>
-                  ${starsHtml || (active ? '<span class="text-[10px] font-extrabold text-amber-600">✓ AKTIF</span>' : '')}
+                  ${active ? '<span class="text-[11px] font-extrabold text-amber-600">✓ DIPILIH</span>' : ''}
                 </div>
                 <div class="font-display font-bold text-navy text-sm sm:text-base leading-tight">${t.name}</div>
-                <div class="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5">${t.subtitle}</div>
+                <div class="text-[11px] text-slate-500 font-medium mt-0.5">${t.subtitle}</div>
               </div>
-              <div class="mt-2 pt-1.5 border-t border-slate-200/70 text-[10px] font-bold text-navy">
-                Fokus: <span class="text-slate-600 font-semibold">${t.focus}</span>
+              <div class="mt-1.5 pt-1.5 border-t border-slate-200/70 text-[10px] font-bold text-navy">
+                Materi: <span class="text-slate-600 font-semibold">${t.focus}</span>
               </div>
             </div>
           `;
         }).join('');
+
+        const l3Box = document.getElementById('level3-shield-picker');
+        if (l3Box) {
+          l3Box.classList.toggle('hidden', this.selectedTrackId !== 3);
+        }
       },
 
       selectTrack(id) {
@@ -1690,28 +1922,17 @@
         this.selectedTrackId = id;
         this.renderTrackCards();
         this.loadTrack(id, true);
-        lobby.pushLobbyPresence();
+        lobby.updateLocalProfile();
       },
 
-      /**
-       * RESPONSIVE 3D VIEWPORT & ADAPTIVE CAMERA FOV (PORTRAIT & LANDSCAPE)
-       */
-      updateCameraProjection() {
+      updateAdaptiveCameraLens() {
         if (!this.renderer || !this.camera) return;
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const aspect = w / Math.max(1, h);
-
-        // Widen vertical FOV on narrow portrait screens so track edges & rivals remain clearly visible
-        if (aspect < 0.75) {
-          this.camera.fov = 74;
-        } else if (aspect < 1.1) {
-          this.camera.fov = 66;
-        } else {
-          this.camera.fov = 56;
-        }
-
+        const aspect = w / h;
         this.camera.aspect = aspect;
+        // Wider FOV in portrait mode so mobile vertical screens see full track width & rivals
+        this.camera.fov = aspect < 0.85 ? 68 : (aspect < 1.2 ? 62 : 56);
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
       },
@@ -1726,10 +1947,9 @@
         this.clock = new THREE.Clock();
         this.scene = new THREE.Scene();
         this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 360);
-        this.updateCameraProjection();
+        this.updateAdaptiveCameraLens();
 
-        window.addEventListener('resize', () => this.updateCameraProjection());
-        window.addEventListener('orientationchange', () => setTimeout(() => this.updateCameraProjection(), 120));
+        window.addEventListener('resize', () => this.updateAdaptiveCameraLens());
       },
 
       clearScene() {
@@ -1740,17 +1960,17 @@
         this.checkpoints = [];
         this.rivals = [];
         this.rainPoints = null;
-        this.waterMesh = null;
         this.lightningLight = null;
         const tagLayer = document.getElementById('nametags-layer');
         if (tagLayer) tagLayer.innerHTML = '';
       },
 
-      loadTrack(trackId, isPreview = false) {
+      loadTrack(trackId, isPreview = false, scaleOverride = 1.0) {
         const track = TRACK_LEVELS.find(t => t.id === trackId) || TRACK_LEVELS[0];
         this.clearScene();
+        this.kartScale = scaleOverride;
 
-        // Sky Gradient & Fog
+        // Sky & Fog
         const skyCanvas = document.createElement('canvas');
         skyCanvas.width = 4; skyCanvas.height = 256;
         const sctx = skyCanvas.getContext('2d');
@@ -1760,56 +1980,37 @@
         sctx.fillStyle = grad;
         sctx.fillRect(0, 0, 4, 256);
         this.scene.background = new THREE.CanvasTexture(skyCanvas);
-        this.scene.fog = new THREE.FogExp2(track.theme.fogColor, track.theme.night ? 0.0082 : 0.0048);
+        this.scene.fog = new THREE.FogExp2(track.theme.fogColor, track.theme.night ? 0.0082 : 0.0052);
 
         // Lighting
         const hemi = new THREE.HemisphereLight(0xFFFFFF, 0x334155, track.theme.ambientIntensity);
         this.scene.add(hemi);
 
-        const sun = new THREE.DirectionalLight(track.theme.sunColor, track.theme.night ? 0.6 : 0.98);
-        sun.position.set(45, 85, 40);
+        const sun = new THREE.DirectionalLight(track.theme.sunColor, track.theme.night ? 0.65 : 0.95);
+        sun.position.set(45, 80, 40);
         sun.castShadow = true;
         sun.shadow.mapSize.width = 1024;
         sun.shadow.mapSize.height = 1024;
-        const d = 120;
+        const d = 115;
         sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
         sun.shadow.camera.top = d;  sun.shadow.camera.bottom = -d;
         this.scene.add(sun);
 
-        // Ground Plane
+        if (track.theme.night) {
+          this.lightningLight = new THREE.PointLight(0xE0F2FE, 0, 280);
+          this.lightningLight.position.set(0, 65, 0);
+          this.scene.add(this.lightningLight);
+        }
+
+        // Ground
         const ground = new THREE.Mesh(
           new THREE.PlaneGeometry(540, 540),
           new THREE.MeshStandardMaterial({ color: track.theme.groundColor, roughness: 0.9 })
         );
         ground.rotation.x = -Math.PI / 2;
-        ground.position.y = -0.09;
+        ground.position.y = -0.08;
         ground.receiveShadow = true;
         this.scene.add(ground);
-
-        // Shimmering Water / Flood Plane for Level 3 & Level 4
-        if (track.theme.water) {
-          const waterCol = track.id === 3 ? 0x0284C7 : 0x075985;
-          this.waterMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(540, 540),
-            new THREE.MeshStandardMaterial({
-              color: waterCol,
-              roughness: 0.18,
-              metalness: 0.55,
-              transparent: true,
-              opacity: track.id === 3 ? 0.78 : 0.65
-            })
-          );
-          this.waterMesh.rotation.x = -Math.PI / 2;
-          this.waterMesh.position.y = track.id === 3 ? -0.04 : 0.015;
-          this.scene.add(this.waterMesh);
-        }
-
-        // Lightning PointLight for Level 4 Storm
-        if (track.theme.night) {
-          this.lightningLight = new THREE.PointLight(0xBAE6FD, 0, 260);
-          this.lightningLight.position.set(0, 65, 0);
-          this.scene.add(this.lightningLight);
-        }
 
         // Closed Track Curve
         const pts = track.waypoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
@@ -1818,16 +2019,16 @@
         this.buildEnvironmentProps(track);
         this.buildCheckpointGates(track);
 
-        // Local Player KAIA Kart
+        // Build Local Player KAIA Kart with chosen color & dynamic scale
         const myStyle = RACER_STYLES.find(s => s.id === lobby.selectedColorId) || RACER_STYLES[0];
-        this.kartObj = builder3D.createKaiaKart(myStyle);
+        this.kartObj = builder3D.createKaiaKart(myStyle, this.kartScale);
         this.scene.add(this.kartObj.root);
 
         const startPt = this.trackCurve.getPointAt(0);
         const startTan = this.trackCurve.getTangentAt(0).normalize();
         const right = new THREE.Vector3(-startTan.z, 0, startTan.x);
 
-        this.pos.copy(startPt).addScaledVector(right, -3.2);
+        this.pos.copy(startPt).addScaledVector(right, -2.5);
         this.heading = Math.atan2(startTan.x, startTan.z);
         this.kartObj.root.position.copy(this.pos);
         this.kartObj.root.rotation.y = this.heading;
@@ -1838,8 +2039,8 @@
       },
 
       buildRoadMesh(track) {
-        const segments = 280;
-        const roadWidth = 15;
+        const segments = 260;
+        const roadWidth = 16.5; // Wide asphalt so 16+ scaled karts pass comfortably
         const curbWidth = 1.2;
 
         const roadVerts = [], roadUVs = [], roadIndices = [];
@@ -1947,10 +2148,10 @@
           ctx.lineWidth = 10;
           ctx.strokeRect(5, 5, 502, 118);
           ctx.fillStyle = '#FBBF24';
-          ctx.font = 'bold 38px "Fredoka", sans-serif';
+          ctx.font = 'bold 40px "Fredoka", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`START / FINISH • LVL ${track.id}`, 256, 66);
+          ctx.fillText('START / FINISH • BPR', 256, 66);
         });
         const banner = new THREE.Mesh(
           new THREE.BoxGeometry(roadWidth + 2.4, 1.9, 0.6),
@@ -1962,12 +2163,9 @@
         this.scene.add(archGroup);
       },
 
-      /**
-       * CHECKPOINT GATES ACROSS FULL WIDTH OF TRACK (STRICT 1 CHECKPOINT = 1 QUESTION)
-       */
       buildCheckpointGates(track) {
         const qCount = track.questions.length;
-        const roadWidth = 15;
+        const roadWidth = 16.5;
 
         for (let idx = 0; idx < qCount; idx++) {
           const u = 0.10 + (idx / qCount) * 0.78;
@@ -2011,7 +2209,7 @@
             ctx.lineWidth = 8;
             ctx.strokeRect(4, 4, 504, 88);
             ctx.fillStyle = '#FDE047';
-            ctx.font = 'bold 32px "Fredoka", sans-serif';
+            ctx.font = 'bold 34px "Fredoka", sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(`CHECKPOINT ${idx + 1} / ${qCount}`, 256, 50);
@@ -2037,11 +2235,8 @@
         }
       },
 
-      /**
-       * UNIQUE 3D SCENERY PER LEVEL
-       */
       buildEnvironmentProps(track) {
-        const samples = 64;
+        const samples = 58;
         for (let i = 0; i < samples; i++) {
           const u = i / samples;
           const pt = this.trackCurve.getPointAt(u);
@@ -2049,13 +2244,13 @@
           const right = new THREE.Vector3(-tan.z, 0, tan.x);
 
           const side = i % 2 === 0 ? 1 : -1;
-          const dist = 15 + (i % 4) * 5.2;
+          const dist = 16.5 + (i % 4) * 5;
           const pos = pt.clone().addScaledVector(right, side * dist);
 
           let tooClose = false;
-          for (let j = 0; j < 44; j++) {
-            const checkPt = this.trackCurve.getPointAt(j / 44);
-            if (checkPt.distanceTo(pos) < 12.2) {
+          for (let j = 0; j < 40; j++) {
+            const checkPt = this.trackCurve.getPointAt(j / 40);
+            if (checkPt.distanceTo(pos) < 13) {
               tooClose = true;
               break;
             }
@@ -2063,105 +2258,22 @@
           if (tooClose) continue;
 
           if (track.id === 1) {
-            // Level 1: Perumahan asri, SPBU Merah, Warung Sarapan, Pohon Rindang & Zebra Cross
-            if (i === 18) {
-              this.addGasStation(pos.x, pos.z);
-            } else if (i === 34) {
-              this.addBreakfastStall(pos.x, pos.z);
-            } else if (i % 3 === 0) {
-              this.addHouse(pos.x, pos.z, [0xF8FAFC, 0xFEF3C7, 0xE0F2FE][i % 3], 0x1E3159);
-            } else {
-              this.addTree(pos.x, pos.z, 1.25);
-            }
-            if (i === 10 || i === 44) {
-              this.addZebraCross(pt, tan);
-            }
+            if (i % 3 === 0) this.addHouse(pos.x, pos.z, [0xF8FAFC, 0xFEF3C7, 0xE0F2FE][i % 3], 0x1E3159);
+            else this.addTree(pos.x, pos.z, 1.3);
           } else if (track.id === 2) {
-            // Level 2: Gedung Perkantoran BPR Kaca Biru, Lampu Jalan Modern & Trotoar
-            this.addBlueGlassTower(pos.x, pos.z, 12 + (i % 5) * 5.5);
-            if (i % 3 === 0) {
-              const lampPos = pt.clone().addScaledVector(right, side * 9.5);
-              this.addStreetLamp(lampPos.x, lampPos.z, 0x38BDF8);
-            }
+            this.addOfficeTower(pos.x, pos.z, 10 + (i % 4) * 5, i % 2 === 0 ? 0x1E3159 : 0x334155);
           } else if (track.id === 3) {
-            // Level 3: Tepi Danau Senja, Kafe Lampu Hangat & Pepohonan Palem
-            if (i % 4 === 0) {
-              this.addSunsetCafe(pos.x, pos.z);
-            } else {
-              this.addPalmTree(pos.x, pos.z, 1.25);
-            }
-            if (i % 3 === 0) {
-              const lampPos = pt.clone().addScaledVector(right, side * 9.5);
-              this.addStreetLamp(lampPos.x, lampPos.z, 0xFBBF24);
-            }
+            this.addHouse(pos.x, pos.z, 0xFDE68A, 0x9A3412);
+            const lampPos = pt.clone().addScaledVector(right, side * 10.4);
+            this.addStreetLamp(lampPos.x, lampPos.z, 0xFBBF24);
           } else {
-            // Level 4: Sirkuit Badai Malam, Mercusuar / Posko Darurat Oranye & Suar Darurat
-            if (i % 7 === 0) {
-              this.addEmergencyLighthouse(pos.x, pos.z);
-            } else if (i % 3 === 0) {
-              this.addHouse(pos.x, pos.z, 0x1E293B, 0x090D16);
-            }
-            if (i % 3 === 0) {
-              const lampPos = pt.clone().addScaledVector(right, side * 9.5);
-              this.addStreetLamp(lampPos.x, lampPos.z, 0xF97316);
+            this.addHouse(pos.x, pos.z, 0x334155, 0x0F172A);
+            if (i % 4 === 0) {
+              const lampPos = pt.clone().addScaledVector(right, side * 10.4);
+              this.addStreetLamp(lampPos.x, lampPos.z, 0xEF4444);
             }
           }
         }
-      },
-
-      addZebraCross(pt, tan) {
-        const g = new THREE.Group();
-        g.position.set(pt.x, 0.055, pt.z);
-        g.rotation.y = Math.atan2(tan.x, tan.z);
-        for (let s = -5.5; s <= 5.5; s += 2.2) {
-          const stripe = new THREE.Mesh(
-            new THREE.BoxGeometry(1.1, 0.02, 3.2),
-            new THREE.MeshBasicMaterial({ color: 0xFFFFFF })
-          );
-          stripe.position.x = s;
-          g.add(stripe);
-        }
-        this.scene.add(g);
-      },
-
-      addGasStation(x, z) {
-        const g = new THREE.Group();
-        const canopy = new THREE.Mesh(
-          new THREE.BoxGeometry(10, 0.9, 6),
-          new THREE.MeshStandardMaterial({ color: 0xDC2626, roughness: 0.4 })
-        );
-        canopy.position.y = 4.6;
-        g.add(canopy);
-        const trim = new THREE.Mesh(
-          new THREE.BoxGeometry(10.2, 0.3, 6.2),
-          new THREE.MeshBasicMaterial({ color: 0xFBBF24 })
-        );
-        trim.position.y = 4.1;
-        g.add(trim);
-        [[-3.8, -2], [3.8, -2], [-3.8, 2], [3.8, 2]].forEach(([px, pz]) => {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4.5, 10), new THREE.MeshStandardMaterial({ color: 0xFFFFFF }));
-          col.position.set(px, 2.25, pz);
-          g.add(col);
-        });
-        [-1.8, 1.8].forEach(px => {
-          const pump = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.7), new THREE.MeshStandardMaterial({ color: 0xEF4444 }));
-          pump.position.set(px, 0.9, 0);
-          g.add(pump);
-        });
-        g.position.set(x, 0, z);
-        this.scene.add(g);
-      },
-
-      addBreakfastStall(x, z) {
-        const g = new THREE.Group();
-        const base = new THREE.Mesh(new THREE.BoxGeometry(6.5, 3.4, 4.8), new THREE.MeshStandardMaterial({ color: 0xFEF3C7 }));
-        base.position.y = 1.7;
-        g.add(base);
-        const awning = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.4, 5.8), new THREE.MeshStandardMaterial({ color: 0x059669 }));
-        awning.position.y = 3.6;
-        g.add(awning);
-        g.position.set(x, 0, z);
-        this.scene.add(g);
       },
 
       addTree(x, z, scale = 1) {
@@ -2173,34 +2285,11 @@
         trunk.position.y = 1.1 * scale;
         g.add(trunk);
         const crown = new THREE.Mesh(
-          new THREE.SphereGeometry(1.75 * scale, 12, 10),
+          new THREE.SphereGeometry(1.7 * scale, 12, 10),
           new THREE.MeshStandardMaterial({ color: 0x15803D, roughness: 0.85 })
         );
         crown.position.y = 3.1 * scale;
         g.add(crown);
-        g.position.set(x, 0, z);
-        this.scene.add(g);
-      },
-
-      addPalmTree(x, z, scale = 1) {
-        const g = new THREE.Group();
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24 * scale, 0.42 * scale, 5.5 * scale, 10),
-          new THREE.MeshStandardMaterial({ color: 0x92400E })
-        );
-        trunk.position.y = 2.75 * scale;
-        trunk.rotation.z = 0.08;
-        g.add(trunk);
-        for (let a = 0; a < 5; a++) {
-          const leaf = new THREE.Mesh(
-            new THREE.ConeGeometry(0.7 * scale, 2.8 * scale, 6),
-            new THREE.MeshStandardMaterial({ color: 0x16A34A })
-          );
-          leaf.position.set(0, 5.4 * scale, 0);
-          leaf.rotation.z = 1.15;
-          leaf.rotation.y = (a / 5) * Math.PI * 2;
-          g.add(leaf);
-        }
         g.position.set(x, 0, z);
         this.scene.add(g);
       },
@@ -2218,58 +2307,13 @@
         this.scene.add(g);
       },
 
-      addBlueGlassTower(x, z, height) {
-        const g = new THREE.Group();
-        const tower = new THREE.Mesh(
-          new THREE.BoxGeometry(7.2, height, 7.2),
-          new THREE.MeshStandardMaterial({ color: 0x1D4ED8, roughness: 0.18, metalness: 0.65 })
-        );
-        tower.position.y = height / 2;
-        g.add(tower);
-        const crown = new THREE.Mesh(
-          new THREE.BoxGeometry(7.5, 0.85, 7.5),
-          new THREE.MeshStandardMaterial({ color: 0xF59E0B, emissive: 0xD97706, emissiveIntensity: 0.4 })
-        );
-        crown.position.y = height - 0.7;
-        g.add(crown);
-        g.position.set(x, 0, z);
-        this.scene.add(g);
-      },
-
-      addSunsetCafe(x, z) {
-        const g = new THREE.Group();
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(8, 0.4, 6.5), new THREE.MeshStandardMaterial({ color: 0x78350F }));
-        deck.position.y = 0.2;
-        g.add(deck);
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.8, 5), new THREE.MeshStandardMaterial({ color: 0xFEF3C7 }));
-        cabin.position.y = 2.1;
-        g.add(cabin);
-        const warmGlow = new THREE.Mesh(
-          new THREE.BoxGeometry(6.6, 1.1, 5.2),
-          new THREE.MeshBasicMaterial({ color: 0xFBBF24 })
-        );
-        warmGlow.position.y = 2.2;
-        g.add(warmGlow);
-        g.position.set(x, 0, z);
-        this.scene.add(g);
-      },
-
-      addEmergencyLighthouse(x, z) {
-        const g = new THREE.Group();
-        const base = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.4, 2.2, 9.5, 14),
-          new THREE.MeshStandardMaterial({ color: 0xEA580C, roughness: 0.5 })
-        );
-        base.position.y = 4.75;
-        g.add(base);
-        const beacon = new THREE.Mesh(
-          new THREE.SphereGeometry(1.1, 14, 14),
-          new THREE.MeshBasicMaterial({ color: 0xFBBF24 })
-        );
-        beacon.position.y = 10.1;
-        g.add(beacon);
-        g.position.set(x, 0, z);
-        this.scene.add(g);
+      addOfficeTower(x, z, height, color) {
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(7, height, 7), new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.4 }));
+        tower.position.set(x, height / 2, z);
+        this.scene.add(tower);
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.7, 7.2), new THREE.MeshStandardMaterial({ color: 0xF59E0B, emissive: 0xD97706, emissiveIntensity: 0.35 }));
+        trim.position.set(x, height - 0.8, z);
+        this.scene.add(trim);
       },
 
       addStreetLamp(x, z, bulbColor) {
@@ -2282,121 +2326,110 @@
       },
 
       createRainFX() {
-        const count = 950;
+        const count = 800;
         const geo = new THREE.BufferGeometry();
         const arr = new Float32Array(count * 3);
         for (let i = 0; i < count; i++) {
           arr[i * 3] = (Math.random() - 0.5) * 190;
-          arr[i * 3 + 1] = Math.random() * 36;
+          arr[i * 3 + 1] = Math.random() * 35;
           arr[i * 3 + 2] = (Math.random() - 0.5) * 190;
         }
         geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
         this.rainPoints = new THREE.Points(
           geo,
-          new THREE.PointsMaterial({ color: 0x7DD3FC, size: 0.24, transparent: true, opacity: 0.8 })
+          new THREE.PointsMaterial({ color: 0x7DD3FC, size: 0.22, transparent: true, opacity: 0.75 })
         );
         this.scene.add(this.rainPoints);
       },
 
       /**
-       * SPAWN RIVAL RACERS WITH DISTINCT COLORS & FLOATING NAME TAGS
+       * SETUP MULTI-USER & BOT RACERS WITH DYNAMIC KART SCALING
        */
-      setupRivals() {
+      setupGridAndRivals(rosterSnapshot) {
         this.rivals = [];
         const tagLayer = document.getElementById('nametags-layer');
         if (tagLayer) tagLayer.innerHTML = '';
 
-        const myStyle = RACER_STYLES.find(s => s.id === lobby.selectedColorId) || RACER_STYLES[0];
-        this.createNameTagDOM('self', `${lobby.playerName} (Kamu)`, myStyle.cssBg, myStyle.cssBorder);
-
-        const usedStyles = new Set([myStyle.id]);
-        const pickFreeStyle = (preferredId) => {
-          if (preferredId && !usedStyles.has(preferredId)) {
-            usedStyles.add(preferredId);
-            return RACER_STYLES.find(s => s.id === preferredId);
-          }
-          const free = RACER_STYLES.find(s => !usedStyles.has(s.id)) || RACER_STYLES[1];
-          usedStyles.add(free.id);
-          return free;
-        };
-
-        const laneOffsets = [1.8, -1.2, 4.2, -4.4];
-        let slotIdx = 0;
-
-        lobby.remotePlayers.forEach(rp => {
-          const st = pickFreeStyle(rp.colorId);
-          const kart = builder3D.createKaiaKart(st);
-          this.scene.add(kart.root);
-
-          const startPt = this.trackCurve.getPointAt(0);
-          const startTan = this.trackCurve.getTangentAt(0).normalize();
-          const right = new THREE.Vector3(-startTan.z, 0, startTan.x);
-          const lane = laneOffsets[slotIdx % laneOffsets.length];
-          const initPos = startPt.clone().addScaledVector(right, lane);
-
-          kart.root.position.copy(initPos);
-          kart.root.rotation.y = Math.atan2(startTan.x, startTan.z);
-
-          this.rivals.push({
-            id: rp.id,
-            name: rp.name || 'Pembalap',
-            style: st,
-            isBot: false,
-            kartObj: kart,
-            pos: initPos,
-            heading: Math.atan2(startTan.x, startTan.z),
-            progressU: rp.progress || 0,
-            targetU: rp.progress || 0,
-            wrongCount: rp.wrongCount || 0,
-            finished: !!rp.finished,
-            finishTime: rp.finishTime || 999999,
-            targetLane: lane
-          });
-          this.createNameTagDOM(rp.id, rp.name || 'Pembalap', st.cssBg, st.cssBorder);
-          slotIdx++;
-        });
+        const humanRoster = rosterSnapshot && rosterSnapshot.length > 0
+          ? rosterSnapshot
+          : lobby.getAllRoomParticipants().map(p => ({ id: p.id, name: p.rawName, colorId: p.colorId }));
 
         const fillBots = document.getElementById('chk-fill-bots')?.checked;
-        const botNames = ['Rina_Risk', 'Doni_Audit', 'Sari_Kepatuhan', 'Bagas_Kredit'];
+        const botPool = [
+          { id: 'bot_1', name: 'Rina_Risk', colorId: 'crimson' },
+          { id: 'bot_2', name: 'Doni_Audit', colorId: 'emerald' },
+          { id: 'bot_3', name: 'Sari_Kepatuhan', colorId: 'violet' }
+        ];
+
+        const fullGrid = [...humanRoster];
         if (fillBots) {
           let bIdx = 0;
-          while ((this.rivals.length + 1) < 4 && bIdx < botNames.length) {
-            const st = pickFreeStyle(null);
-            const bName = botNames[bIdx++];
-            const bId = 'bot_' + bIdx;
-            const kart = builder3D.createKaiaKart(st);
+          while (fullGrid.length < 4 && bIdx < botPool.length) {
+            const candidate = botPool[bIdx++];
+            const freeStyle = RACER_STYLES.find(s => !fullGrid.some(g => g.colorId === s.id)) || RACER_STYLES[bIdx];
+            fullGrid.push({ id: candidate.id, name: candidate.name, colorId: freeStyle.id, isBot: true });
+          }
+        }
+
+        // Compute Dynamic Kart Scale based on total racers in the race!
+        const dynamicScale = lobby.computeDynamicKartScale(fullGrid.length);
+        this.kartScale = dynamicScale;
+
+        // Rebuild track with exact scale
+        this.loadTrack(this.selectedTrackId, false, dynamicScale);
+
+        const startPt = this.trackCurve.getPointAt(0);
+        const startTan = this.trackCurve.getTangentAt(0).normalize();
+        const right = new THREE.Vector3(-startTan.z, 0, startTan.x);
+
+        // Multi-row staggered starting grid (4 columns across wide road)
+        const cols = [-5.4, -1.8, 1.8, 5.4];
+        const rowSpacing = 4.2 * dynamicScale;
+
+        fullGrid.forEach((entry, gridIdx) => {
+          const colOffset = cols[gridIdx % 4];
+          const rowIndex = Math.floor(gridIdx / 4);
+          const backOffset = -rowIndex * rowSpacing;
+
+          const spawnPos = startPt.clone()
+            .addScaledVector(right, colOffset)
+            .addScaledVector(startTan, backOffset);
+
+          const st = RACER_STYLES.find(s => s.id === entry.colorId) || RACER_STYLES[gridIdx % RACER_STYLES.length];
+
+          if (entry.id === lobby.myId) {
+            this.pos.copy(spawnPos);
+            this.heading = Math.atan2(startTan.x, startTan.z);
+            this.kartObj.root.position.copy(this.pos);
+            this.kartObj.root.rotation.y = this.heading;
+            this.createNameTagDOM('self', `${lobby.playerName} (Kamu)`, st.cssBg, st.cssBorder);
+          } else {
+            const kart = builder3D.createKaiaKart(st, dynamicScale);
+            kart.root.position.copy(spawnPos);
+            kart.root.rotation.y = Math.atan2(startTan.x, startTan.z);
             this.scene.add(kart.root);
 
-            const startPt = this.trackCurve.getPointAt(0);
-            const startTan = this.trackCurve.getTangentAt(0).normalize();
-            const right = new THREE.Vector3(-startTan.z, 0, startTan.x);
-            const lane = laneOffsets[slotIdx % laneOffsets.length];
-            const initPos = startPt.clone().addScaledVector(right, lane);
-
-            kart.root.position.copy(initPos);
-            kart.root.rotation.y = Math.atan2(startTan.x, startTan.z);
-
             this.rivals.push({
-              id: bId,
-              name: bName,
+              id: entry.id,
+              name: entry.name,
               style: st,
-              isBot: true,
+              isBot: !!entry.isBot,
               kartObj: kart,
-              pos: initPos,
+              pos: spawnPos,
               heading: Math.atan2(startTan.x, startTan.z),
               progressU: 0,
-              basePace: 0.0155 + Math.random() * 0.004,
+              targetU: 0,
+              basePace: 0.0155 + Math.random() * 0.0042,
               pauseTimer: 0,
               lastCpChecked: -1,
               wrongCount: 0,
               finished: false,
               finishTime: 999999,
-              targetLane: lane
+              targetLane: colOffset
             });
-            this.createNameTagDOM(bId, bName, st.cssBg, st.cssBorder);
-            slotIdx++;
+            this.createNameTagDOM(entry.id, entry.name, st.cssBg, st.cssBorder);
           }
-        }
+        });
       },
 
       createNameTagDOM(id, name, bgHex, borderHex) {
@@ -2423,26 +2456,25 @@
         });
       },
 
-      startRace() {
+      /**
+       * SYNCHRONIZED RACE START + 3-2-1 COUNTDOWN FOR ALL PLAYERS
+       */
+      beginSynchronizedRace(rosterSnapshot) {
         audio.init();
-        audio.play('nitro');
-        lobby.updateProfile();
-
         const track = TRACK_LEVELS.find(t => t.id === this.selectedTrackId) || TRACK_LEVELS[0];
-        this.loadTrack(track.id, false);
-        this.setupRivals();
+        this.setupGridAndRivals(rosterSnapshot);
 
-        this.state = 'racing';
+        this.state = 'countdown';
         this.speed = 0;
         this.steerAngle = 0;
         this.progressU = 0;
         this.passedFinish = false;
-        this.raceStartTime = performance.now();
         this.finishTime = 0;
 
         this.nitroTimer = 0;
         this.storedNitros = 0;
-        this.hasShield = false;
+        // Apply Level 3 chosen Control Shields if on Level 3
+        this.shieldCharges = (track.id === 3) ? lobby.selectedL3Shields.length : 0;
         this.wrongCount = 0;
         this.slipTimer = 0;
         this.score = 0;
@@ -2453,19 +2485,47 @@
         document.getElementById('menu-overlay').classList.add('hidden');
         document.getElementById('finish-modal').classList.add('hidden');
         document.getElementById('question-modal').classList.add('hidden');
-        document.getElementById('cert-modal').classList.add('hidden');
 
         const hud = document.getElementById('hud-overlay');
         hud.classList.remove('hidden');
         hud.classList.add('flex');
 
         document.getElementById('hud-track-name').textContent = `Lvl ${track.id}: ${track.name}`;
-        document.getElementById('hud-room-tag').textContent = lobby.roomCode;
+        document.getElementById('hud-room-tag').textContent = `ROOM ${lobby.roomCode}`;
         this.updateConditionUI();
         this.updateHUD();
-        this.showBanner('DORONG JOYSTICK KE ATAS!', 'Lewati garis checkpoint & capai finis duluan!', 'border-emerald-400');
 
-        this.pushRaceTelemetry();
+        // 3.. 2.. 1.. GO! Synchronized Countdown
+        const cdOverlay = document.getElementById('countdown-overlay');
+        const cdNum = document.getElementById('countdown-number');
+        const cdSub = document.getElementById('countdown-sub');
+        cdOverlay.classList.remove('hidden');
+        cdOverlay.classList.add('flex');
+
+        let count = 3;
+        cdNum.textContent = '3';
+        cdSub.textContent = `Room ${lobby.roomCode} • Bersiap!`;
+        audio.play('beep');
+
+        const cdTimer = setInterval(() => {
+          count -= 1;
+          if (count > 0) {
+            cdNum.textContent = String(count);
+            audio.play('beep');
+          } else if (count === 0) {
+            cdNum.textContent = 'GAS! 🏁';
+            cdSub.textContent = 'Dorong Joystick Bulat ke Atas!';
+            audio.play('go');
+            this.state = 'racing';
+            this.raceStartTime = performance.now();
+            audio.setMood(track.id === 4 ? 'race_storm' : 'race_upbeat');
+            this.pushRaceTelemetry();
+          } else {
+            clearInterval(cdTimer);
+            cdOverlay.classList.add('hidden');
+            cdOverlay.classList.remove('flex');
+          }
+        }, 850);
       },
 
       returnToMenu() {
@@ -2473,18 +2533,20 @@
         this.state = 'menu';
         joystick.reset();
         document.body.classList.remove('screen-shake');
+        audio.setMood('lobby');
+
         const tagLayer = document.getElementById('nametags-layer');
         if (tagLayer) tagLayer.innerHTML = '';
 
+        document.getElementById('countdown-overlay').classList.add('hidden');
         document.getElementById('hud-overlay').classList.add('hidden');
         document.getElementById('hud-overlay').classList.remove('flex');
         document.getElementById('question-modal').classList.add('hidden');
         document.getElementById('finish-modal').classList.add('hidden');
-        document.getElementById('cert-modal').classList.add('hidden');
         document.getElementById('menu-overlay').classList.remove('hidden');
-        this.renderTrackCards();
-        this.loadTrack(this.selectedTrackId, true);
-        lobby.pushLobbyPresence();
+
+        this.loadTrack(this.selectedTrackId, true, 1.0);
+        lobby.updateLocalProfile();
       },
 
       bindKeyboard() {
@@ -2529,7 +2591,7 @@
         const sEl = document.getElementById('race-banner-sub');
         if (!banner || !box) return;
 
-        box.className = `px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-navy/95 border-2 ${borderClass} text-white shadow-2xl text-center max-w-sm sm:max-w-md`;
+        box.className = `px-4 py-2.5 sm:px-5 sm:py-3 rounded-2xl bg-navy/95 border-2 ${borderClass} text-white shadow-2xl text-center max-w-md`;
         tEl.textContent = title;
         sEl.textContent = sub;
         banner.style.opacity = '1';
@@ -2544,13 +2606,14 @@
        * TRIGGER EXACTLY 1 QUESTION WHEN CROSSING CHECKPOINT LINE
        */
       triggerCheckpoint(cp) {
-        if (cp.triggered) return;
+        if (cp.triggered) return; // Strict lock: 1 checkpoint = 1 question
         cp.triggered = true;
         this.activeCheckpoint = cp;
 
         cp.groundStrip.material.color.setHex(0x10B981);
 
         audio.play('checkpoint');
+        audio.setMood('quiz');
         this.state = 'paused';
         this.speed = 0;
         joystick.reset();
@@ -2566,7 +2629,7 @@
         card.innerHTML = `
           <div class="bg-navy text-white px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-2 border-b-4 border-amber-500">
             <div class="flex items-center gap-2.5">
-              <span class="px-2.5 h-8 sm:h-9 rounded-xl bg-amber-500 text-navy font-display font-bold text-xs sm:text-sm flex items-center justify-center shrink-0">
+              <span class="px-2.5 h-9 rounded-xl bg-amber-500 text-navy font-display font-bold text-sm flex items-center justify-center shrink-0">
                 CP ${cp.index + 1}/${this.checkpoints.length}
               </span>
               <div>
@@ -2574,18 +2637,18 @@
                 <div class="text-xs font-bold text-slate-200">Konsep: ${q.concept}</div>
               </div>
             </div>
-            <span class="px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-extrabold text-amber-300">
-              Penalti: ${this.wrongCount}/4
+            <span class="px-2.5 py-1 rounded-full bg-white/10 text-xs font-extrabold text-amber-300">
+              Kerusakan: ${this.wrongCount}x
             </span>
           </div>
 
-          <div class="p-4 sm:p-6 space-y-3.5 max-h-[82vh] overflow-y-auto">
+          <div class="p-4 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
             <p class="text-navy font-bold text-sm sm:text-base leading-relaxed">${q.text}</p>
 
             <div class="space-y-2">
               ${shuffledOpts.map((opt, idx) => `
                 <button onclick='game.answerCheckpoint(${JSON.stringify(opt).replace(/'/g, "&#39;")})'
-                  class="w-full text-left p-3 sm:p-3.5 rounded-2xl border-2 border-slate-200 hover:border-navy hover:bg-amber-50/60 transition-all flex items-start gap-2.5 sm:gap-3 cursor-pointer">
+                  class="w-full text-left p-3 sm:p-3.5 rounded-2xl border-2 border-slate-200 hover:border-navy hover:bg-amber-50/60 transition-all flex items-start gap-3 cursor-pointer">
                   <span class="w-7 h-7 rounded-xl bg-navy text-white font-display font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">${letters[idx]}</span>
                   <span class="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">${opt.label}</span>
                 </button>
@@ -2607,8 +2670,11 @@
           cpNum: cp.index + 1,
           place: q.place,
           concept: q.concept,
+          quality: opt.quality,
           isCorrect,
+          chosenLabel: opt.label,
           strategy: opt.strategy,
+          term: opt.term,
           feedback: opt.feedback
         });
 
@@ -2627,9 +2693,9 @@
           if (opt.quality === 'best') {
             this.nitroTimer = 3.2;
             rewardDesc = `🚀 HADIAH TERBAIK: TURBO BOOST AKTIF + ${pts} Poin! Dorong joystick untuk melesat!`;
-          } else if (!this.hasShield) {
-            this.hasShield = true;
-            rewardDesc = `🛡️ HADIAH: PERISAI KONTROL (Melindungi dari 1 hukuman salah) + ${pts} Poin!`;
+          } else if (this.shieldCharges < 2) {
+            this.shieldCharges += 1;
+            rewardDesc = `🛡️ HADIAH: +1 PERISAI KONTROL (Total ${this.shieldCharges} Perisai) + ${pts} Poin!`;
           } else {
             this.storedNitros += 1;
             rewardDesc = `⚡ HADIAH: +1 CADANGAN NITRO & +${pts} Poin!`;
@@ -2639,41 +2705,41 @@
           outcomeTitle = opt.quality === 'best' ? 'JAWABAN SANGAT TEPAT! ★' : 'JAWABAN CUKUP BAIK! 👍';
           outcomeBadge = `${opt.strategy} • ${opt.term}`;
         } else {
-          if (this.hasShield) {
-            this.hasShield = false;
+          if (this.shieldCharges > 0) {
+            this.shieldCharges -= 1;
             shieldBlocked = true;
             audio.play('reward');
             headerBg = 'bg-sky-600';
             outcomeTitle = 'PERISAI KONTROL MENANGKIS HUKUMAN! 🛡️';
-            outcomeBadge = 'Mitigasi Risiko Berhasil';
+            outcomeBadge = `Mitigasi Berhasil (Sisa Perisai: ${this.shieldCharges})`;
             rewardDesc = '🛡️ Untung KAIA punya Perisai Kontrol! Mobil aman dari kerusakan dan tetap melaju normal.';
           } else {
-            this.wrongCount = Math.min(4, this.wrongCount + 1);
+            this.wrongCount += 1;
 
             if (this.wrongCount === 1) {
               audio.play('flat_tire');
               headerBg = 'bg-amber-600';
-              outcomeTitle = 'PENALTI 1x: BAN KEMPES! 🛞💨';
-              outcomeBadge = 'Mobil Miring & Top Speed Turun';
-              rewardDesc = '⚠️ Ban depan kanan KAIA kempes! Mobil miring dan lebih lambat mengejar lawan.';
+              outcomeTitle = 'HUKUMAN 1: BAN KEMPES! 🛞💨';
+              outcomeBadge = 'Kecepatan Maksimum Turun -20%';
+              rewardDesc = '⚠️ Ban depan kanan KAIA kempes! Mobil miring, oleng, dan melambat mengejar lawan.';
             } else if (this.wrongCount === 2) {
               audio.play('fire_alarm');
               headerBg = 'bg-orange-600';
-              outcomeTitle = 'PENALTI 2x: MESIN BERASAP! 🌫️';
-              outcomeBadge = 'Asap Hitam & Kemudi Oleng';
-              rewardDesc = '💨 Asap hitam mengepul dari mesin! Mobil oleng dan kecepatan turun drastis.';
+              outcomeTitle = 'HUKUMAN 2: MESIN BERASAP! 🌫️';
+              outcomeBadge = 'Kecepatan Maksimum Turun -35%';
+              rewardDesc = '💨 Asap hitam tebal mengepul dari mesin! Performa kart turun drastis.';
             } else if (this.wrongCount === 3) {
               audio.play('fire_alarm');
               headerBg = 'bg-red-600';
-              outcomeTitle = 'PENALTI 3x: MOBIL TERBAKAR! 🔥';
-              outcomeBadge = 'Api Menyala & Perlambatan Berat';
-              rewardDesc = '🔥 BAHAYA! Api menyala di kart KAIA! Kecepatan merosot berat menuju garis finis!';
+              outcomeTitle = 'HUKUMAN 3: MOBIL TERBAKAR! 🔥';
+              outcomeBadge = 'Kecepatan Turun -50%';
+              rewardDesc = '🔥 BAHAYA! Api menyala di kart KAIA! Mobil terasa berat, namun tetap berjuang mencapai finis!';
             } else {
               audio.play('fire_alarm');
               headerBg = 'bg-red-800';
-              outcomeTitle = 'PENALTI 4x: MOGOK PARAH! 💥🔥';
-              outcomeBadge = 'Kecepatan Merayap Hingga Finis';
-              rewardDesc = '💥 Mesin rusak berat! Kart KAIA hanya bisa melaju sangat lambat hingga garis finis.';
+              outcomeTitle = `KERUSAKAN BERAT (${this.wrongCount}x SALAH)! 💥🔥`;
+              outcomeBadge = 'Kecepatan Turun -65% (Mode Darurat)';
+              rewardDesc = '💥 Kart mengalami kerusakan parah dan sangat lambat—tetap dorong joystick untuk menyelesaikan balapan!';
             }
           }
         }
@@ -2690,19 +2756,19 @@
             </div>
           </div>
 
-          <div class="p-4 sm:p-5 space-y-3.5">
-            <div class="p-3 rounded-2xl ${isCorrect || shieldBlocked ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-red-50 border border-red-200 text-red-900'} font-bold text-xs sm:text-sm">
+          <div class="p-4 sm:p-5 space-y-4">
+            <div class="p-3.5 rounded-2xl ${isCorrect || shieldBlocked ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-red-50 border border-red-200 text-red-900'} font-bold text-xs sm:text-sm">
               ${rewardDesc}
             </div>
 
-            <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1">
-              <div class="text-[11px] font-extrabold uppercase text-navy">💡 Evaluasi Manajemen Risiko:</div>
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+              <div class="text-xs font-extrabold uppercase text-navy">💡 Evaluasi Manajemen Risiko:</div>
               <p class="text-xs sm:text-sm text-slate-700 leading-relaxed">${opt.feedback}</p>
             </div>
 
             <button onclick="game.resumeRace()"
               class="btn-arcade w-full py-3.5 rounded-2xl bg-navy text-white font-display font-bold text-base tracking-wide cursor-pointer">
-              LANJUT KEJAR GARIS FINIS! 🏎️
+              LANJUT KEJAR FINIS! 🏎️
             </button>
           </div>
         `;
@@ -2713,6 +2779,16 @@
         document.getElementById('question-modal').classList.add('hidden');
         document.getElementById('question-modal').classList.remove('flex');
         this.state = 'racing';
+
+        // Restore dynamic music mood based on damage & level
+        if (this.wrongCount >= 2) {
+          audio.setMood('danger');
+        } else if (this.selectedTrackId === 4) {
+          audio.setMood('race_storm');
+        } else {
+          audio.setMood('race_upbeat');
+        }
+
         if (this.nitroTimer > 0) {
           audio.play('nitro');
         }
@@ -2727,26 +2803,26 @@
         document.body.classList.remove('screen-shake');
 
         if (this.wrongCount === 0) {
-          badge.className = 'bg-emerald-600/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
+          badge.className = 'bg-emerald-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
           icon.textContent = '✨';
-          text.textContent = 'PRIMA (0/4)';
+          text.textContent = 'PRIMA (0 Salah)';
         } else if (this.wrongCount === 1) {
-          badge.className = 'bg-amber-600/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
+          badge.className = 'bg-amber-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
           icon.textContent = '🛞';
-          text.textContent = 'KEMPES (1/4)';
+          text.textContent = 'BAN KEMPES (-20%)';
         } else if (this.wrongCount === 2) {
-          badge.className = 'bg-orange-600/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
+          badge.className = 'bg-orange-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/25 shadow-lg flex items-center gap-1.5';
           icon.textContent = '💨';
-          text.textContent = 'BERASAP (2/4)';
+          text.textContent = 'BERASAP (-35%)';
         } else if (this.wrongCount === 3) {
-          badge.className = 'bg-red-600/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/40 shadow-lg flex items-center gap-1.5 animate-pulse-pop';
+          badge.className = 'bg-red-600/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/40 shadow-lg flex items-center gap-1.5 animate-pulse-pop';
           icon.textContent = '🔥';
-          text.textContent = 'TERBAKAR (3/4)';
+          text.textContent = 'TERBAKAR (-50%)';
           if (this.state === 'racing') document.body.classList.add('screen-shake');
         } else {
-          badge.className = 'bg-red-900/95 backdrop-blur-md text-white px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl border border-white/40 shadow-lg flex items-center gap-1.5 animate-pulse-pop';
+          badge.className = 'bg-red-800/95 backdrop-blur-md text-white px-2.5 py-1.5 rounded-2xl border border-white/40 shadow-lg flex items-center gap-1.5 animate-pulse-pop';
           icon.textContent = '💥';
-          text.textContent = 'MOGOK PARAH';
+          text.textContent = 'MOGOK BERAT (-65%)';
           if (this.state === 'racing') document.body.classList.add('screen-shake');
         }
 
@@ -2768,7 +2844,7 @@
         const myStyle = RACER_STYLES.find(s => s.id === lobby.selectedColorId) || RACER_STYLES[0];
         const all = [
           {
-            id: 'self',
+            id: lobby.myId,
             name: `${lobby.playerName} (Kamu)`,
             style: myStyle,
             progressU: this.passedFinish ? 1.05 : this.progressU,
@@ -2815,13 +2891,13 @@
             const pct = Math.min(100, Math.round(s.progressU * 100));
             const dmgIcon = s.wrongCount >= 3 ? '🔥' : s.wrongCount === 2 ? '💨' : s.wrongCount === 1 ? '🛞' : '';
             return `
-              <div class="flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-lg ${s.isSelf ? 'bg-amber-500/25 border border-amber-400/50 font-extrabold' : 'bg-white/5'}">
-                <div class="flex items-center gap-1 truncate">
-                  <span class="text-amber-300 font-black w-3">${idx + 1}.</span>
+              <div class="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg ${s.isSelf ? 'bg-amber-500/25 border border-amber-400/50 font-extrabold' : 'bg-white/5'}">
+                <div class="flex items-center gap-1.5 truncate">
+                  <span class="text-amber-300 font-black w-3.5">${idx + 1}.</span>
                   <span class="w-2 h-2 rounded-full shrink-0" style="background:${s.style.cssBg}"></span>
                   <span class="truncate">${s.name}</span>
                 </div>
-                <span class="text-[9px] sm:text-[10px] font-bold shrink-0 text-slate-200">${s.finished ? 'FINIS' : `${pct}%`} ${dmgIcon}</span>
+                <span class="text-[9px] sm:text-[10px] font-bold shrink-0 text-slate-200">${s.finished ? 'FINIS 🏁' : `${pct}%`} ${dmgIcon}</span>
               </div>
             `;
           }).join('');
@@ -2833,9 +2909,11 @@
         document.getElementById('btn-nitro-label').textContent = `NITRO (${this.storedNitros})`;
 
         const shieldPill = document.getElementById('hud-shield-pill');
-        if (shieldPill) {
-          shieldPill.classList.toggle('hidden', !this.hasShield);
-          shieldPill.classList.toggle('flex', this.hasShield);
+        const shieldCount = document.getElementById('hud-shield-count');
+        if (shieldPill && shieldCount) {
+          shieldPill.classList.toggle('hidden', this.shieldCharges <= 0);
+          shieldPill.classList.toggle('flex', this.shieldCharges > 0);
+          shieldCount.textContent = `PERISAI (${this.shieldCharges})`;
         }
 
         const nitroPill = document.getElementById('hud-nitro-pill');
@@ -2846,12 +2924,13 @@
       },
 
       pushRaceTelemetry() {
-        if (!window.multiplayerBackend || !window.multiplayerBackend.enabled) return;
-        window.multiplayerBackend.pushState(lobby.roomCode, {
+        lobby.broadcastPacket({
+          type: 'presence',
+          id: lobby.myId,
           name: lobby.playerName,
           colorId: lobby.selectedColorId,
           trackId: this.selectedTrackId,
-          status: this.state,
+          state: this.state,
           progress: this.progressU,
           wrongCount: this.wrongCount,
           finished: this.passedFinish,
@@ -2868,49 +2947,47 @@
         document.getElementById('question-modal').classList.add('hidden');
         document.getElementById('question-modal').classList.remove('flex');
 
+        audio.play('reward');
+        audio.setMood('victory');
         this.pushRaceTelemetry();
 
         const standings = this.getStandings();
         const myRank = standings.findIndex(s => s.isSelf) + 1;
-
-        audio.play('reward');
         const rankBonus = myRank === 1 ? 300 : myRank === 2 ? 200 : myRank === 3 ? 100 : 50;
         const cleanBonus = Math.max(0, (3 - this.wrongCount) * 100);
         this.score += rankBonus + cleanBonus;
 
         const track = TRACK_LEVELS.find(t => t.id === this.selectedTrackId);
         const correctCount = this.answeredLog.filter(a => a.isCorrect).length;
-        const stars = (myRank === 1 && this.wrongCount === 0) ? 3 : (correctCount >= Math.ceil(track.questions.length * 0.6) ? 2 : 1);
-
-        const prevBest = this.completedLevels[track.id];
-        if (!prevBest || this.score > prevBest.score) {
-          this.completedLevels[track.id] = { stars, score: this.score };
-        }
-        this.totalAccumulatedScore = Object.values(this.completedLevels).reduce((acc, v) => acc + v.score, 0);
-
         const nextTrackId = this.selectedTrackId < 4 ? this.selectedTrackId + 1 : 1;
+
+        // Calculate 5x5 Residual Risk Heatmap coordinates
+        const fatalCount = this.answeredLog.filter(a => a.quality === 'fatal').length;
+        const poorCount = this.answeredLog.filter(a => a.quality === 'poor').length;
+        const impactScore = Math.min(5, Math.max(1, 1 + fatalCount * 2 + (poorCount > 1 ? 1 : 0)));
+        const likelihoodScore = Math.min(5, Math.max(1, 1 + this.wrongCount));
+
         const modal = document.getElementById('finish-modal');
         const card = document.getElementById('finish-modal-card');
 
         card.innerHTML = `
           <div class="bg-navy text-white px-5 py-4 sm:px-6 sm:py-5 border-b-4 border-amber-500 text-center">
-            <div class="text-3xl sm:text-4xl mb-1">${myRank === 1 ? '🥇🏆' : '🏁🐦'}</div>
-            <div class="text-amber-400 text-xl sm:text-2xl tracking-widest mb-0.5">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
-            <h2 class="font-display text-xl sm:text-3xl font-bold text-white">
-              FINIS PERINGKAT #${myRank}!
+            <div class="text-3xl sm:text-4xl mb-1">${myRank === 1 ? '🥇🏆' : myRank === 2 ? '🥈🎉' : '🏁🐦'}</div>
+            <h2 class="font-display text-xl sm:text-3xl font-bold text-amber-400">
+              FINIS PERINGKAT #${myRank} DARI ${standings.length} PEMBALAP!
             </h2>
-            <p class="text-xs sm:text-sm text-slate-200 mt-0.5">${track.name} • Waktu Tempuh: ${this.finishTime.toFixed(1)} detik</p>
+            <p class="text-xs sm:text-sm text-slate-200 mt-1">${track.name} • Waktu Tempuh: ${this.finishTime.toFixed(1)} detik</p>
           </div>
 
-          <div class="p-4 sm:p-6 space-y-4 max-h-[78vh] overflow-y-auto">
+          <div class="p-4 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
             <!-- Podium Standings -->
-            <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
-              <div class="text-[11px] font-extrabold uppercase tracking-wider text-navy">🏆 Klasemen Akhir (Room ${lobby.roomCode}):</div>
+            <div class="bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 space-y-2">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-navy">🏆 Podium Hasil Balapan (Room ${lobby.roomCode}):</div>
               ${standings.map((s, idx) => `
-                <div class="flex items-center justify-between px-3 py-1.5 rounded-xl ${s.isSelf ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl ${s.isSelf ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
                   <div class="flex items-center gap-2">
                     <span class="font-display font-bold text-sm">#${idx + 1}</span>
-                    <span class="w-2.5 h-2.5 rounded-full" style="background:${s.style.cssBg}"></span>
+                    <span class="w-3 h-3 rounded-full" style="background:${s.style.cssBg}"></span>
                     <span>${s.name}</span>
                   </div>
                   <span class="font-bold">${s.finished ? `Finis (${s.finishTime.toFixed(1)}s)` : `${Math.round(s.progressU * 100)}%`}</span>
@@ -2918,56 +2995,67 @@
               `).join('')}
             </div>
 
-            <!-- Stats -->
-            <div class="grid grid-cols-3 gap-2.5 text-center">
-              <div class="bg-slate-100 p-2.5 rounded-2xl border border-slate-200">
-                <div class="text-[10px] font-extrabold uppercase text-slate-500">SKOR LEVEL</div>
-                <div class="font-display text-lg sm:text-xl font-bold text-navy mt-0.5">${this.score}</div>
+            <!-- Stats & 5x5 Residual Risk Heatmap -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+              <div class="md:col-span-6 grid grid-cols-2 gap-2.5 text-center">
+                <div class="bg-slate-100 p-3 rounded-2xl border border-slate-200">
+                  <div class="text-[10px] font-extrabold uppercase text-slate-500">SKOR TOTAL</div>
+                  <div class="font-display text-xl font-bold text-navy mt-0.5">${this.score}</div>
+                </div>
+                <div class="bg-slate-100 p-3 rounded-2xl border border-slate-200">
+                  <div class="text-[10px] font-extrabold uppercase text-slate-500">CHECKPOINT TEPAT</div>
+                  <div class="font-display text-xl font-bold text-emerald-600 mt-0.5">${correctCount}/${this.answeredLog.length}</div>
+                </div>
+                <div class="col-span-2 bg-slate-100 p-3 rounded-2xl border border-slate-200">
+                  <div class="text-[10px] font-extrabold uppercase text-slate-500">KONDISI AKHIR KART</div>
+                  <div class="font-display text-sm font-bold ${this.wrongCount === 0 ? 'text-emerald-600' : 'text-red-600'} mt-0.5">
+                    ${this.wrongCount === 0 ? 'Prima Tanpa Cacat ✨' : this.wrongCount === 1 ? 'Ban Kempes 🛞' : this.wrongCount === 2 ? 'Mesin Berasap 💨' : 'Mobil Terbakar 🔥'}
+                  </div>
+                </div>
               </div>
-              <div class="bg-slate-100 p-2.5 rounded-2xl border border-slate-200">
-                <div class="text-[10px] font-extrabold uppercase text-slate-500">CHECKPOINT</div>
-                <div class="font-display text-lg sm:text-xl font-bold text-emerald-600 mt-0.5">${correctCount}/${this.answeredLog.length}</div>
-              </div>
-              <div class="bg-slate-100 p-2.5 rounded-2xl border border-slate-200">
-                <div class="text-[10px] font-extrabold uppercase text-slate-500">KONDISI KART</div>
-                <div class="font-display text-xs font-bold ${this.wrongCount === 0 ? 'text-emerald-600' : 'text-red-600'} mt-1.5">
-                  ${this.wrongCount === 0 ? 'Prima ✨' : this.wrongCount === 1 ? 'Kempes 🛞' : this.wrongCount === 2 ? 'Berasap 💨' : 'Terbakar 🔥'}
+
+              <!-- 5x5 Residual Risk Heatmap -->
+              <div class="md:col-span-6 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                <div class="text-[10px] font-extrabold uppercase text-navy mb-2 text-center">
+                  Peta Risiko Residual 5×5 (L:${likelihoodScore} × I:${impactScore})
+                </div>
+                <div class="grid grid-cols-5 gap-1 max-w-[190px] mx-auto">
+                  ${[5, 4, 3, 2, 1].map(rowL => [1, 2, 3, 4, 5].map(colI => {
+                    const prod = rowL * colI;
+                    const bg = prod >= 15 ? 'bg-red-500' : prod >= 8 ? 'bg-amber-400' : 'bg-emerald-500';
+                    const isHere = (rowL === likelihoodScore && colI === impactScore);
+                    return `<div class="h-6 rounded ${bg} flex items-center justify-center text-[10px] font-black text-white ${isHere ? 'ring-2 ring-navy scale-110 shadow' : 'opacity-75'}">${isHere ? '🐦' : ''}</div>`;
+                  }).join('')).join('')}
                 </div>
               </div>
             </div>
 
-            <!-- Answer Evaluation Summary -->
-            <div class="space-y-1.5">
-              <div class="text-xs font-extrabold uppercase text-navy">📋 Evaluasi Keputusan per Checkpoint:</div>
-              <div class="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                ${this.answeredLog.map(item => `
-                  <div class="p-2.5 rounded-xl border ${item.isCorrect ? 'bg-emerald-50/70 border-emerald-200' : 'bg-red-50/70 border-red-200'} text-xs">
-                    <div class="font-bold text-navy flex items-center justify-between">
-                      <span>${item.isCorrect ? '✅' : '⚠️'} CP ${item.cpNum} — ${item.place}</span>
-                      <span class="text-[10px] font-extrabold text-slate-600">${item.strategy}</span>
-                    </div>
-                    <p class="text-slate-600 mt-0.5 text-[11px] leading-snug">${item.feedback}</p>
-                  </div>
-                `).join('')}
+            <!-- Printable Completion Certificate -->
+            <div id="printable-certificate" class="p-4 sm:p-5 rounded-2xl border-2 border-navy bg-gradient-to-br from-amber-50 via-white to-blue-50 text-center space-y-1.5">
+              <div class="text-[10px] font-extrabold uppercase tracking-widest text-amber-700">SERTIFIKAT SIMULASI MANAJEMEN RISIKO BPR</div>
+              <div class="font-display text-lg sm:text-xl font-bold text-navy">${lobby.playerName}</div>
+              <p class="text-[11px] text-slate-600">
+                Telah menyelesaikan lintasan <strong>Level ${track.id}: ${track.name}</strong> (${track.focus}) dengan Peringkat <strong>#${myRank}</strong> dan Skor <strong>${this.score}</strong>.
+              </p>
+              <div class="pt-1">
+                <button onclick="window.print()" class="px-3 py-1 rounded-lg bg-navy text-white text-[10px] font-bold cursor-pointer">
+                  🖨️ Cetak / Simpan PDF Sertifikat
+                </button>
               </div>
             </div>
 
             <!-- Action Buttons -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-              <button onclick="game.startRace()"
-                class="btn-arcade py-3 px-2 rounded-2xl bg-slate-200 text-navy font-display font-bold text-xs sm:text-sm cursor-pointer">
-                ↻ Ulangi
+            <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button onclick="lobby.triggerStartForAll()"
+                class="btn-arcade flex-1 py-3 rounded-2xl bg-slate-200 text-navy font-display font-bold text-sm cursor-pointer">
+                ↻ Balap Ulang Bersama
               </button>
-              <button onclick="game.openCertificateModal()"
-                class="btn-arcade py-3 px-2 rounded-2xl bg-emerald-600 text-white font-display font-bold text-xs sm:text-sm cursor-pointer">
-                🎓 Sertifikat
-              </button>
-              <button onclick="game.selectTrack(${nextTrackId}); game.startRace();"
-                class="btn-arcade py-3 px-2 rounded-2xl bg-amber-500 text-navy font-display font-bold text-xs sm:text-sm cursor-pointer">
-                Level ${nextTrackId} →
+              <button onclick="game.selectTrack(${nextTrackId}); lobby.triggerStartForAll();"
+                class="btn-arcade flex-1 py-3 rounded-2xl bg-amber-500 text-navy font-display font-bold text-sm cursor-pointer">
+                Lanjut Level ${nextTrackId} Bersama →
               </button>
               <button onclick="game.returnToMenu()"
-                class="btn-arcade py-3 px-2 rounded-2xl bg-navy text-white font-display font-bold text-xs sm:text-sm cursor-pointer">
+                class="btn-arcade py-3 px-5 rounded-2xl bg-navy text-white font-display font-bold text-sm cursor-pointer">
                 Lobby
               </button>
             </div>
@@ -2976,30 +3064,6 @@
 
         modal.classList.remove('hidden');
         modal.classList.add('flex');
-      },
-
-      openCertificateModal() {
-        audio.play('reward');
-        const levelsDone = Object.keys(this.completedLevels).length;
-        const totalScore = Object.values(this.completedLevels).reduce((a, b) => a + b.score, 0) || this.score;
-        const pred = levelsDone >= 4 ? 'Master Risk Champion' : levelsDone >= 2 ? 'Senior Risk Guardian' : 'BPR Risk Practitioner';
-
-        document.getElementById('cert-participant-name').textContent = lobby.playerName || 'KAIA_Player';
-        document.getElementById('cert-levels-done').textContent = `${Math.max(1, levelsDone)} / 4`;
-        document.getElementById('cert-total-score').textContent = totalScore;
-        document.getElementById('cert-predicate').textContent = pred;
-        document.getElementById('cert-date-text').textContent = 'Tanggal: ' + new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-
-        const cm = document.getElementById('cert-modal');
-        cm.classList.remove('hidden');
-        cm.classList.add('flex');
-      },
-
-      closeCertificateModal() {
-        audio.play('click');
-        const cm = document.getElementById('cert-modal');
-        cm.classList.add('hidden');
-        cm.classList.remove('flex');
       },
 
       getClosestTrackU(point) {
@@ -3021,10 +3085,11 @@
       updateFloatingNameTags() {
         if (this.state === 'menu' || !this.camera) return;
 
+        const tagHeight = 2.7 * this.kartScale;
         const projectTag = (domId, worldPos) => {
           const el = document.getElementById(domId);
           if (!el) return;
-          const v = worldPos.clone().add(new THREE.Vector3(0, 2.75, 0));
+          const v = worldPos.clone().add(new THREE.Vector3(0, tagHeight, 0));
           v.project(this.camera);
           if (v.z > 1) {
             el.style.opacity = '0';
@@ -3052,8 +3117,8 @@
         ctx.fillRect(0, 0, W, H);
 
         const toMap = (v) => ({
-          x: ((v.x + 112) / 224) * W,
-          y: ((v.z + 96) / 192) * H
+          x: ((v.x + 110) / 220) * W,
+          y: ((v.z + 94) / 188) * H
         });
 
         ctx.beginPath();
@@ -3076,7 +3141,7 @@
         this.rivals.forEach(r => {
           const rp = toMap(r.pos);
           ctx.beginPath();
-          ctx.arc(rp.x, rp.y, 3.8, 0, Math.PI * 2);
+          ctx.arc(rp.x, rp.y, 3.6, 0, Math.PI * 2);
           ctx.fillStyle = r.style.cssBg;
           ctx.fill();
           ctx.strokeStyle = '#FFFFFF';
@@ -3086,7 +3151,7 @@
 
         const kp = toMap(this.pos);
         ctx.beginPath();
-        ctx.arc(kp.x, kp.y, 4.8, 0, Math.PI * 2);
+        ctx.arc(kp.x, kp.y, 4.6, 0, Math.PI * 2);
         ctx.fillStyle = '#38BDF8';
         ctx.fill();
         ctx.strokeStyle = '#FFFFFF';
@@ -3105,9 +3170,9 @@
               const cpIdx = Math.floor(r.progressU * this.checkpoints.length);
               if (cpIdx > r.lastCpChecked && cpIdx < this.checkpoints.length) {
                 r.lastCpChecked = cpIdx;
-                r.pauseTimer = 1.25 + Math.random() * 1.4;
+                r.pauseTimer = 1.2 + Math.random() * 1.4;
                 if (Math.random() < 0.25) {
-                  r.wrongCount = Math.min(4, r.wrongCount + 1);
+                  r.wrongCount = Math.min(3, r.wrongCount + 1);
                   r.basePace *= 0.86;
                 }
               } else {
@@ -3115,6 +3180,7 @@
               }
             }
           } else {
+            // Smooth interpolation for remote human players
             r.progressU += (r.targetU - r.progressU) * Math.min(1, dt * 6);
           }
 
@@ -3158,12 +3224,12 @@
         const dt = Math.min(this.clock.getDelta(), 0.05);
         const elapsed = this.clock.getElapsedTime();
 
-        // Rain FX & Occasional Lightning Flash in Level 4
+        // Storm Rain & Lightning FX (Level 4)
         if (this.rainPoints) {
           const posAttr = this.rainPoints.geometry.attributes.position;
           for (let i = 0; i < posAttr.count; i++) {
-            let y = posAttr.getY(i) - dt * 30;
-            if (y < 0) y = 36;
+            let y = posAttr.getY(i) - dt * 28;
+            if (y < 0) y = 35;
             posAttr.setY(i, y);
           }
           posAttr.needsUpdate = true;
@@ -3171,15 +3237,9 @@
         if (this.lightningLight) {
           this.lightningTimer -= dt;
           if (this.lightningTimer <= 0) {
-            this.lightningLight.intensity = 3.5;
-            if (this.state === 'racing') audio.play('thunder');
-            this.lightningTimer = 5.5 + Math.random() * 6;
-          } else if (this.lightningLight.intensity > 0) {
-            this.lightningLight.intensity = Math.max(0, this.lightningLight.intensity - dt * 14);
+            this.lightningLight.intensity = Math.random() > 0.5 ? 2.5 : 0;
+            this.lightningTimer = this.lightningLight.intensity > 0 ? 0.12 : (3.5 + Math.random() * 5);
           }
-        }
-        if (this.waterMesh) {
-          this.waterMesh.position.y = (this.selectedTrackId === 3 ? -0.04 : 0.015) + Math.sin(elapsed * 2.2) * 0.018;
         }
 
         // Menu Orbit Camera
@@ -3195,18 +3255,29 @@
           return;
         }
 
-        // Keep rivals moving even while local player answers a checkpoint
+        // Countdown Camera
+        if (this.state === 'countdown') {
+          const forward = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+          const camPos = this.pos.clone().addScaledVector(forward, -10).add(new THREE.Vector3(0, 5.2, 0));
+          this.camera.position.lerp(camPos, 0.12);
+          this.camera.lookAt(this.pos.clone().addScaledVector(forward, 6).add(new THREE.Vector3(0, 1.4, 0)));
+          this.updateFloatingNameTags();
+          this.renderer.render(this.scene, this.camera);
+          return;
+        }
+
+        // Keep rivals moving even while local player reads a checkpoint question
         if (this.state === 'racing' || this.state === 'paused') {
           this.updateRivals(dt, elapsed);
         }
 
-        // Manual Analog Joystick Driving Physics (NO AUTO-GAS!)
+        // Player Kart Physics (ONLY accelerates when Joystick pushed up or W/Up pressed!)
         if (this.state === 'racing') {
           let maxSpeed = 38;
-          if (this.wrongCount === 1) maxSpeed = 30;      // 1x: Ban Kempes
-          else if (this.wrongCount === 2) maxSpeed = 24; // 2x: Mesin Berasap
-          else if (this.wrongCount === 3) maxSpeed = 18; // 3x: Mobil Terbakar
-          else if (this.wrongCount >= 4) maxSpeed = 12;  // 4x: Mogok Parah (crawls to finish)
+          if (this.wrongCount === 1) maxSpeed = 30;      // -20% Ban Kempes
+          else if (this.wrongCount === 2) maxSpeed = 24; // -35% Mesin Berasap
+          else if (this.wrongCount === 3) maxSpeed = 19; // -50% Mobil Terbakar
+          else if (this.wrongCount >= 4) maxSpeed = 14;  // -65% Mogok Berat
 
           if (this.nitroTimer > 0) {
             this.nitroTimer -= dt;
@@ -3244,7 +3315,7 @@
 
           if (this.wrongCount >= 2 && Math.abs(this.speed) > 1) {
             this.slipTimer += dt;
-            steerInput += Math.sin(this.slipTimer * 4.5) * 0.25;
+            steerInput += Math.sin(this.slipTimer * 4.5) * 0.24;
           }
 
           this.steerAngle += (steerInput - this.steerAngle) * Math.min(1, dt * 10);
@@ -3258,10 +3329,10 @@
 
           // Track boundary containment
           const closest = this.getClosestTrackU(this.pos);
-          if (closest.dist > 7.2) {
+          if (closest.dist > 8.0) {
             const trackPt = this.trackCurve.getPointAt(closest.u);
             const pushBack = trackPt.sub(this.pos).setY(0).normalize();
-            this.pos.addScaledVector(pushBack, (closest.dist - 7.2) * 0.85);
+            this.pos.addScaledVector(pushBack, (closest.dist - 8.0) * 0.85);
             this.speed *= 0.88;
           }
 
@@ -3272,9 +3343,9 @@
             this.progressU = Math.max(this.progressU, closest.u);
           }
 
-          // Check Checkpoint Line Crossings (Strict 1 Checkpoint = 1 Question)
+          // Check Checkpoint Line Crossings (1 Checkpoint = 1 Exact Question)
           for (const cp of this.checkpoints) {
-            if (!cp.triggered && (this.progressU >= cp.u || this.pos.distanceTo(cp.pos) < 7.8)) {
+            if (!cp.triggered && (this.progressU >= cp.u || this.pos.distanceTo(cp.pos) < 8.4)) {
               if (Math.abs(closest.u - cp.u) < 0.06) {
                 this.triggerCheckpoint(cp);
                 break;
@@ -3283,7 +3354,7 @@
           }
 
           // Check Finish Line Crossing
-          if (this.progressU > 0.88 && closest.u < 0.08 && this.speed > 1.5) {
+          if (this.progressU > 0.88 && closest.u < 0.08 && this.speed > 2) {
             this.finishRace();
             return;
           }
@@ -3307,8 +3378,8 @@
               if (f.visible) f.scale.set(1, 0.8 + Math.random() * 0.6, 1);
             });
 
-            this.kartObj.shieldMesh.visible = this.hasShield;
-            if (this.hasShield) this.kartObj.shieldMesh.rotation.y += dt * 1.5;
+            this.kartObj.shieldMesh.visible = this.shieldCharges > 0;
+            if (this.shieldCharges > 0) this.kartObj.shieldMesh.rotation.y += dt * 1.5;
 
             this.kartObj.damageParticles.forEach(dp => {
               if (this.wrongCount === 0) {
@@ -3336,23 +3407,22 @@
             });
           }
 
-          // Adaptive Camera Follow Distance (slightly further back on Portrait mobile)
-          const isPortrait = window.innerHeight > window.innerWidth;
-          const baseCamDist = isPortrait ? 11.2 : 9.6;
-          const camDist = this.nitroTimer > 0 ? baseCamDist + 1.5 : baseCamDist;
-          const camHeight = isPortrait ? 5.3 : 4.7;
-
+          // Adaptive Camera Follow
+          const scaleCamFactor = 0.72 + 0.28 * this.kartScale;
+          const camDist = (this.nitroTimer > 0 ? 11.2 : 9.6) * scaleCamFactor;
+          const camHeight = 4.7 * scaleCamFactor;
           const desiredCamPos = this.pos.clone()
             .addScaledVector(forward, -camDist)
             .add(new THREE.Vector3(0, camHeight, 0));
 
           this.camera.position.lerp(desiredCamPos, 1 - Math.exp(-dt * 8));
           const lookAhead = this.pos.clone()
-            .addScaledVector(forward, 6.5)
-            .add(new THREE.Vector3(0, 1.5, 0));
+            .addScaledVector(forward, 6.5 * scaleCamFactor)
+            .add(new THREE.Vector3(0, 1.4 * this.kartScale, 0));
           this.camera.lookAt(lookAhead);
 
-          if (elapsed - this.lastSyncPush > 0.45) {
+          // Push telemetry every 400ms for live multi-user sync
+          if (elapsed - this.lastSyncPush > 0.4) {
             this.lastSyncPush = elapsed;
             this.pushRaceTelemetry();
           }
