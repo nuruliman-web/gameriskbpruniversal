@@ -12,6 +12,12 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- PeerJS WebRTC for Cross-Device Static Hosting Multiplayer (GitHub Pages Ready) -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Fallback CDN bila unpkg diblokir / gagal dimuat -->
+  <script>
+    if (typeof Peer === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>');
+    }
+  </script>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -232,16 +238,19 @@
             <!-- Room Code Join Input -->
             <div class="bg-white p-3 rounded-2xl border border-slate-200 space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-extrabold text-navy">🌐 Kode Room Bersama</span>
+                <span class="text-xs font-extrabold text-navy">🌐 Room Bersama (Tetap)</span>
                 <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Auto-Sync Lintas HP</span>
               </div>
 
-              <div class="flex gap-2">
-                <input id="input-room-code" type="text" maxlength="10" value="BPR1" placeholder="KODE ROOM"
-                  class="w-full px-3 py-2 rounded-xl border-2 border-slate-300 focus:border-amber-500 focus:outline-none font-display font-bold uppercase text-navy text-sm tracking-wider" />
-                <button onclick="lobby.connectRoom()"
+              <div class="flex items-center gap-2">
+                <div class="w-full px-3 py-2 rounded-xl border-2 border-slate-300 bg-slate-50 font-display font-bold text-navy text-sm tracking-wider flex items-center gap-2">
+                  <span class="text-[10px] font-extrabold text-slate-500 uppercase">Room</span>
+                  <span id="room-code-static">BPR1</span>
+                  <span class="text-[10px] font-bold text-slate-400 ml-auto">tetap untuk semua</span>
+                </div>
+                <button onclick="lobby.connectRoom()" title="Sambungkan ulang jika status belum hijau"
                   class="px-3.5 py-2 rounded-xl bg-navy hover:bg-navy-light text-white font-bold text-xs shrink-0 cursor-pointer">
-                  Masuk Room
+                  Sambung Ulang
                 </button>
               </div>
 
@@ -1379,11 +1388,32 @@
      *    - Supports up to 16+ concurrent players + simultaneous Start!
      * =========================================================================
      */
+    // ---- KONFIGURASI ROOM STATIS ----
+    // Semua pemain otomatis masuk ke room ini. Ganti jika perlu (huruf/angka saja, bebas panjang).
+    const STATIC_ROOM_CODE = 'BPR1';
+
+    // Server ICE: STUN + TURN gratis milik PeerJS (kapasitas tidak dijamin).
+    // Untuk jaringan kantor/seluler yang ketat, tambahkan TURN milik sendiri di CUSTOM_ICE_SERVERS, contoh:
+    // { urls: 'turn:HOST:443?transport=tcp', username: 'USER', credential: 'PASS' }
+    const CUSTOM_ICE_SERVERS = [];
+    const PEER_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+        ...CUSTOM_ICE_SERVERS
+      ],
+      sdpSemantics: 'unified-plan'
+    };
+    // Tambahkan ?debug=1 di URL untuk log PeerJS di console
+    const PEER_DEBUG = /[?&]debug=1/.test(location.search) ? 2 : 1;
+
     const lobby = {
       myId: 'u_' + Math.random().toString(36).slice(2, 9),
       playerName: 'KAIA_User',
       selectedColorId: 'navy',
-      roomCode: 'BPR1',
+      roomCode: STATIC_ROOM_CODE,
       selectedL3Shields: [],
 
       peer: null,
@@ -1393,6 +1423,11 @@
       peersMap: new Map(),     // All known peers in room { id, name, colorId, trackId, progress, wrongCount, finished, finishTime, lastSeen }
       heartbeatTimer: null,
       broadcastChannel: null,  // Same-browser tab fallback
+      netEpoch: 0,             // naik setiap (re)start jaringan; callback lama diabaikan
+      attempt: 0,
+      retryTimer: null,
+      connectTimer: null,
+      lastHubPacket: 0,
 
       init() {
         const randNum = Math.floor(10 + Math.random() * 89);
@@ -1403,6 +1438,14 @@
         this.renderColorSwatches();
         this.renderL3ShieldPicker();
         this.connectRoom(true);
+
+        window.addEventListener('online', () => this.restartNetwork());
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+            try { this.peer.reconnect(); } catch (e) {}
+          }
+        });
       },
 
       renderColorSwatches() {
@@ -1492,33 +1535,46 @@
           clearInterval(this.heartbeatTimer);
           this.heartbeatTimer = null;
         }
-        if (this.hubConn) {
-          try { this.hubConn.close(); } catch (e) {}
-          this.hubConn = null;
-        }
-        this.guestConns.forEach(c => { try { c.close(); } catch (e) {} });
-        this.guestConns.clear();
+        this.teardownPeer();
         this.peersMap.clear();
-        if (this.peer) {
-          try { this.peer.destroy(); } catch (e) {}
-          this.peer = null;
-        }
         if (this.broadcastChannel) {
           try { this.broadcastChannel.close(); } catch (e) {}
           this.broadcastChannel = null;
         }
       },
 
+      // Tutup koneksi PeerJS saja (peersMap & BroadcastChannel dibiarkan)
+      teardownPeer() {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+        clearTimeout(this.connectTimer);
+        this.connectTimer = null;
+        const hc = this.hubConn;
+        this.hubConn = null;
+        if (hc) { try { hc.close(); } catch (e) {} }
+        const conns = Array.from(this.guestConns.values());
+        this.guestConns.clear();
+        conns.forEach(c => { try { c.close(); } catch (e) {} });
+        const p = this.peer;
+        this.peer = null;
+        if (p) { try { p.destroy(); } catch (e) {} }
+        this.isCoordinator = false;
+      },
+
       connectRoom(silent = false) {
         if (!silent) audio.play('click');
-        const rInp = document.getElementById('input-room-code');
-        this.roomCode = ((rInp?.value || 'BPR1').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')) || 'BPR1';
-        if (rInp) rInp.value = this.roomCode;
+        this.roomCode = STATIC_ROOM_CODE;
 
         const ctaLbl = document.getElementById('cta-room-label');
         if (ctaLbl) ctaLbl.textContent = this.roomCode;
+        const staticLbl = document.getElementById('room-code-static');
+        if (staticLbl) staticLbl.textContent = this.roomCode;
 
+        const hadPeer = !!this.peer;
         this.cleanupNetwork();
+        this.netEpoch++;
+        this.attempt = 0;
+        const epoch = this.netEpoch;
         this.setNetBadge(`Menghubungkan Room ${this.roomCode}...`, false);
 
         // Same-browser tab fallback via BroadcastChannel
@@ -1527,87 +1583,195 @@
           this.broadcastChannel.onmessage = (ev) => this.handleIncomingPacket(ev.data, null);
         }
 
-        // Cross-device WebRTC via PeerJS (Deterministic Hub ID per Room)
         if (typeof Peer !== 'undefined') {
-          const hubId = `kaia-bpr-room-${this.roomCode}-hub`;
-          this.tryClaimCoordinator(hubId);
+          // Jeda singkat setelah destroy agar server PeerJS sempat melepas ID hub lama
+          this.retryTimer = setTimeout(() => {
+            if (epoch === this.netEpoch) this.startNetwork();
+          }, hadPeer ? 800 : 0);
         } else {
-          this.setNetBadge(`Room ${this.roomCode} (Mode Lokal)`, true);
+          this.setNetBadge('Library PeerJS gagal dimuat — cek internet (hanya mode lokal)', false);
         }
 
         this.renderRoster();
         this.heartbeatTimer = setInterval(() => {
           this.pruneStalePeers();
           this.updateLocalProfile();
+          // Watchdog: guest yang "terhubung" tapi host sudah diam > 15 dtk dianggap putus
+          if (!this.isCoordinator && this.hubConn && this.hubConn.open &&
+              Date.now() - this.lastHubPacket > 15000) {
+            this.scheduleRetry(this.netEpoch, 'Host tidak ada kabar');
+          }
         }, 1800);
       },
 
-      tryClaimCoordinator(hubId) {
-        // Attempt to claim deterministic Room Hub ID; if already taken, automatically connect as Guest!
-        const p = new Peer(hubId, { debug: 0 });
+      hubId() {
+        return `kaia-bpr-room-${this.roomCode}-hub`;
+      },
+
+      retryDelay() {
+        // Jitter acak agar banyak guest tidak berebut klaim host di detik yang sama
+        return Math.min(1500 + this.attempt * 700, 6000) + Math.random() * 1200;
+      },
+
+      scheduleRetry(epoch, reason) {
+        if (epoch !== this.netEpoch) return;
+        this.isCoordinator = false;
+        this.setNetBadge(`${reason} — menyambung ulang Room ${this.roomCode}...`, false);
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => {
+          if (epoch === this.netEpoch) this.startNetwork();
+        }, this.retryDelay());
+      },
+
+      // Dipanggil saat koneksi internet kembali: hanya jalan bila belum sehat
+      restartNetwork() {
+        if (typeof Peer === 'undefined' || !this.heartbeatTimer) return;
+        if (this.isCoordinator || (this.hubConn && this.hubConn.open)) return;
+        this.netEpoch++;
+        this.attempt = 0;
+        this.startNetwork();
+      },
+
+      startNetwork() {
+        if (typeof Peer === 'undefined') return;
+        const epoch = this.netEpoch;
+        this.attempt++;
+        this.teardownPeer();
+        if (this.attempt > 1) {
+          this.setNetBadge(`Menghubungkan Room ${this.roomCode}... (percobaan ${this.attempt})`, false);
+        }
+        this.claimHub(epoch);
+      },
+
+      // Langkah 1: coba jadi host (ID tetap). Kalau ID sudah dipakai -> jadi guest.
+      claimHub(epoch) {
+        const p = new Peer(this.hubId(), { debug: PEER_DEBUG, config: PEER_CONFIG });
         this.peer = p;
+        const alive = () => epoch === this.netEpoch && this.peer === p;
+
+        const openTimer = setTimeout(() => {
+          if (alive() && !p.open) this.scheduleRetry(epoch, 'Server sinyal lambat');
+        }, 12000);
 
         p.on('open', () => {
+          clearTimeout(openTimer);
+          if (!alive()) return;
           this.isCoordinator = true;
-          this.setNetBadge(`🌐 Room ${this.roomCode} Terhubung (Auto-Hub)`, true);
+          this.attempt = 0;
+          this.setNetBadge(`🌐 Room ${this.roomCode} Terhubung (Host)`, true);
           this.updateLocalProfile();
         });
 
         p.on('connection', (conn) => {
+          if (!alive()) return;
+          const old = this.guestConns.get(conn.peer);
+          if (old && old !== conn) { try { old.close(); } catch (e) {} }
           this.guestConns.set(conn.peer, conn);
+
           conn.on('data', (data) => {
             this.handleIncomingPacket(data, conn.peer);
-            // Relay packet to all other connected guests in the room
-            this.guestConns.forEach((otherConn, peerId) => {
-              if (peerId !== conn.peer && otherConn.open) {
-                try { otherConn.send(data); } catch (e) {}
+            // Relay ke guest lain
+            this.guestConns.forEach((other, pid) => {
+              if (pid !== conn.peer && other.open) {
+                try { other.send(data); } catch (e) {}
               }
             });
           });
-          conn.on('close', () => {
-            this.guestConns.delete(conn.peer);
-            this.pruneStalePeers();
-          });
+          const drop = () => {
+            if (this.guestConns.get(conn.peer) === conn) this.guestConns.delete(conn.peer);
+          };
+          conn.on('close', drop);
+          conn.on('error', drop);
+        });
+
+        p.on('disconnected', () => {
+          // Server sinyal putus (layar mati / tab background / sinyal hilang).
+          // Sambung lagi supaya pendatang baru tetap bisa menemukan host.
+          if (!alive() || p.destroyed) return;
+          try { p.reconnect(); } catch (e) {}
+          setTimeout(() => {
+            if (alive() && !p.destroyed && p.disconnected) {
+              this.scheduleRetry(epoch, 'Server sinyal terputus');
+            }
+          }, 6000);
         });
 
         p.on('error', (err) => {
-          if (err && err.type === 'unavailable-id') {
-            // Room Hub already exists -> connect seamlessly as a Guest!
+          if (!alive()) return;
+          const type = err && err.type;
+          if (type === 'unavailable-id') {
+            // Host sudah ada -> sambung sebagai guest
+            clearTimeout(openTimer);
             try { p.destroy(); } catch (e) {}
-            this.connectAsGuest(hubId);
-          } else {
-            this.setNetBadge(`Room ${this.roomCode} Siap`, true);
+            this.connectAsGuest(epoch);
+            return;
           }
+          if (p.destroyed || !p.open) {
+            clearTimeout(openTimer);
+            this.scheduleRetry(epoch, `Gangguan koneksi (${type || 'unknown'})`);
+          }
+          // Jika sudah jadi host, error lain (mis. 'webrtc' dari satu guest bermasalah)
+          // sengaja diabaikan agar peserta lain tidak ikut terputus.
         });
       },
 
-      connectAsGuest(hubId) {
+      // Langkah 2: sambung ke host. Ada timeout & retry otomatis (tidak pernah menggantung diam-diam).
+      connectAsGuest(epoch) {
+        if (epoch !== this.netEpoch) return;
+        const hubId = this.hubId();
+        const gp = new Peer(undefined, { debug: PEER_DEBUG, config: PEER_CONFIG });
+        this.peer = gp;
         this.isCoordinator = false;
-        const guestPeer = new Peer(undefined, { debug: 0 });
-        this.peer = guestPeer;
+        const alive = () => epoch === this.netEpoch && this.peer === gp;
+        const fail = (reason) => {
+          clearTimeout(this.connectTimer);
+          if (alive()) this.scheduleRetry(epoch, reason);
+        };
 
-        guestPeer.on('open', () => {
-          const conn = guestPeer.connect(hubId, { reliable: true });
+        gp.on('open', () => {
+          if (!alive()) return;
+          const conn = gp.connect(hubId, { reliable: true, serialization: 'json' });
           this.hubConn = conn;
 
+          clearTimeout(this.connectTimer);
+          this.connectTimer = setTimeout(() => {
+            if (alive() && this.hubConn === conn && !conn.open) fail('Host tidak merespons');
+          }, 12000);
+
           conn.on('open', () => {
+            if (!alive() || this.hubConn !== conn) return;
+            clearTimeout(this.connectTimer);
+            this.attempt = 0;
+            this.lastHubPacket = Date.now();
             this.setNetBadge(`🌐 Terhubung ke Room ${this.roomCode}`, true);
             this.updateLocalProfile();
           });
-
           conn.on('data', (data) => {
+            if (!alive()) return;
+            this.lastHubPacket = Date.now();
             this.handleIncomingPacket(data, hubId);
           });
-
           conn.on('close', () => {
-            // Coordinator disconnected -> automatically try to take over hub so room never dies!
-            this.setNetBadge(`Menyambung ulang Room ${this.roomCode}...`, false);
-            setTimeout(() => this.tryClaimCoordinator(hubId), 600);
+            if (alive() && this.hubConn === conn) fail('Host terputus');
+          });
+          conn.on('error', () => {
+            if (alive() && this.hubConn === conn) fail('Koneksi ke host gagal');
           });
         });
 
-        guestPeer.on('error', () => {
-          this.setNetBadge(`Room ${this.roomCode} Aktif`, true);
+        gp.on('disconnected', () => {
+          if (!alive() || gp.destroyed) return;
+          try { gp.reconnect(); } catch (e) {}
+        });
+
+        gp.on('error', (err) => {
+          if (!alive()) return;
+          const type = err && err.type;
+          if (type === 'peer-unavailable') {
+            fail('Host belum siap');     // host hantu / baru saja keluar -> coba klaim lagi
+          } else if (gp.destroyed || !gp.open) {
+            fail(`Gangguan koneksi (${type || 'unknown'})`);
+          }
         });
       },
 
@@ -1627,7 +1791,7 @@
       },
 
       handleIncomingPacket(data, senderPeerId) {
-        if (!data || data.id === this.myId) return;
+        if (!data || typeof data !== 'object' || data.id === this.myId) return;
 
         if (data.type === 'presence') {
           this.peersMap.set(data.id, {
@@ -1641,7 +1805,7 @@
           }
         } else if (data.type === 'start_race') {
           // Simultaneous start triggered by any player in the room!
-          if (window.game && window.game.state === 'menu') {
+          if (window.game && (window.game.state === 'menu' || window.game.state === 'finished')) {
             window.game.selectedTrackId = data.trackId || window.game.selectedTrackId;
             window.game.renderTrackCards();
             window.game.beginSynchronizedRace(data.rosterSnapshot || null);
@@ -1653,7 +1817,7 @@
         const now = Date.now();
         let changed = false;
         this.peersMap.forEach((val, key) => {
-          if (now - val.lastSeen > 8000) {
+          if (now - val.lastSeen > 15000) {
             this.peersMap.delete(key);
             changed = true;
           }
@@ -1728,9 +1892,19 @@
         `).join('');
       },
 
+      isNetHealthy() {
+        return this.isCoordinator || !!(this.hubConn && this.hubConn.open);
+      },
+
       triggerStartForAll() {
+        const g = window.game;
+        if (!g || g.state === 'countdown' || g.state === 'racing') return;
         audio.init();
         audio.play('click');
+        if (typeof Peer !== 'undefined' && !this.isNetHealthy()) {
+          const ok = window.confirm('Belum terhubung ke Room, teman tidak akan ikut balapan.\n\nMulai sendiri sekarang?');
+          if (!ok) return;
+        }
         this.updateLocalProfile();
 
         const snapshot = this.getAllRoomParticipants().map(p => ({
@@ -2350,9 +2524,14 @@
         const tagLayer = document.getElementById('nametags-layer');
         if (tagLayer) tagLayer.innerHTML = '';
 
-        const humanRoster = rosterSnapshot && rosterSnapshot.length > 0
-          ? rosterSnapshot
+        const humanRoster = (rosterSnapshot && rosterSnapshot.length > 0)
+          ? rosterSnapshot.map(h => ({ ...h }))
           : lobby.getAllRoomParticipants().map(p => ({ id: p.id, name: p.rawName, colorId: p.colorId }));
+        // Snapshot dari pemain lain bisa belum memuat kita -> pastikan kart sendiri selalu ada di grid
+        if (!humanRoster.some(h => h.id === lobby.myId)) {
+          humanRoster.push({ id: lobby.myId, name: lobby.playerName, colorId: lobby.selectedColorId });
+        }
+        humanRoster.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
         const fillBots = document.getElementById('chk-fill-bots')?.checked;
         const botPool = [
@@ -3435,6 +3614,9 @@
         this.renderer.render(this.scene, this.camera);
       }
     };
+
+    // `const game` di level atas TIDAK otomatis jadi window.game -> lobby memerlukannya!
+    window.game = game;
 
     window.addEventListener('DOMContentLoaded', () => {
       game.init();
