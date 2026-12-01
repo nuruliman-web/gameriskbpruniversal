@@ -134,6 +134,13 @@
       will-change: left, top;
     }
 
+    /* Explore mode UI */
+    .dpad-btn { width: 52px; height: 52px; border-radius: 16px; background: rgba(20,33,61,.82); color: #FBBF24; font-weight: 800; font-size: 20px; border: 2px solid rgba(251,191,36,.5); box-shadow: 0 4px 0 #0D1629; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .dpad-btn:active, .dpad-btn.on { transform: translateY(3px); box-shadow: 0 1px 0 #0D1629; background: #F59E0B; color: #14213D; }
+    @keyframes tipIn { from { opacity: 0; transform: translate(-50%, 12px) scale(.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+    .tip-card { animation: tipIn .3s ease-out forwards; }
+    #minimap { image-rendering: auto; }
+
     /* Custom scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #E2E8F0; border-radius: 999px; }
@@ -372,8 +379,25 @@
       isDragging: false,
       prevPointer: { x: 0, y: 0 },
       zoomFocus: false,
+
+      // Explore mode
+      mode: 'explore',          // 'explore' | 'auto'
+      keys: {},
+      joy: { x: 0, z: 0 },
+      locked: false,            // true while a modal is open
       onArrive: null,
-      wasOnRoad: false,
+      guideHs: null,
+      guideArrow: null,
+      tips: [],
+      props: [],
+      walkers: [],
+      handlers: {},
+      downPos: null,
+      lastBlockToast: 0,
+
+      toPct(v) {
+        return { x: (v.x / 16) * 50 + 50, y: (v.z / 9.5) * 50 + 50 };
+      },
 
       toWorld(xPct, yPct) {
         const x = ((xPct - 50) / 50) * 16;
@@ -387,13 +411,24 @@
           this.animId = null;
         }
         window.removeEventListener('resize', this.onResize);
+        if (this.handlers.keydown) window.removeEventListener('keydown', this.handlers.keydown);
+        if (this.handlers.keyup) window.removeEventListener('keyup', this.handlers.keyup);
+        if (this.handlers.pointerup) window.removeEventListener('pointerup', this.handlers.pointerup);
+        this.handlers = {};
+        this.keys = {};
+        this.joy = { x: 0, z: 0 };
+        this.onArrive = null;
+        this.tips = [];
+        this.props = [];
+        this.walkers = [];
+        this.guideArrow = null;
         if (this.renderer && this.renderer.domElement && this.renderer.domElement.parentNode) {
           this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
         }
         if (this.scene) {
           this.scene.traverse(o => {
             if (o.geometry) o.geometry.dispose();
-            [].concat(o.material || []).forEach(m => m.dispose());
+            [].concat(o.material || []).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
           });
         }
         if (this.renderer) {
@@ -411,8 +446,6 @@
         this.rainPoints = null;
         this.floodMesh = null;
         this.npcPacer = null;
-        this.onArrive = null;
-        this.wasOnRoad = false;
       },
 
       showFallback(container, level) {
@@ -515,8 +548,13 @@
         this.pathLine.visible = false;
         this.scene.add(this.pathLine);
 
-        // Build 3D Waypoints
+        // Build 3D Waypoints + floating icons
         this.buildWaypoints(level, completedIds);
+
+        // Extra scenery, walkers, hidden tips, guide arrow
+        this.buildScenery(level.id);
+        this.buildTips(level.id);
+        this.buildGuideArrow();
 
         // Orbit / Drag & Resize Listeners
         this.bindControls();
@@ -575,44 +613,140 @@
         return mesh;
       },
 
-      // --- LEVEL 1: Pagi yang Tidak Pasti ---
-      buildLevel1() {
-        this.makeBox(38, 0.8, 24, 0x334155, 0, -0.4, 0, { castShadow: false });
-        this.makeBox(36, 0.15, 11, 0x64748B, 0, 0.05, -4.5, { castShadow: false });
-        this.makeBox(36, 0.12, 8.5, 0x1E293B, 0, 0.04, 5.2, { castShadow: false });
-        for (let x = -15; x <= 15; x += 4.2) {
-          this.makeBox(2.2, 0.14, 0.25, 0xFBBF24, x, 0.05, 5.2, { castShadow: false });
+      // ===== Helpers for themed dioramas =====
+      textSign(text, x, y, z, w = 3.2, bg = '#14213D', fg = '#FBBF24') {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 72;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 72);
+        ctx.strokeStyle = fg; ctx.lineWidth = 6; ctx.strokeRect(3, 3, 250, 66);
+        ctx.fillStyle = fg; ctx.font = 'bold 34px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(app.personalize(text), 128, 38, 236);
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+        spr.scale.set(w, w * 72 / 256, 1);
+        spr.position.set(x, y, z);
+        this.scene.add(spr);
+        return spr;
+      },
+
+      addPerson(x, z, color, rotY = 0) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1.4, 10), new THREE.MeshStandardMaterial({ color }));
+        body.position.y = 0.8; body.castShadow = true;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFCD34D }));
+        head.position.y = 1.8;
+        g.add(body, head);
+        g.position.set(x, 0, z);
+        g.rotation.y = rotY;
+        this.scene.add(g);
+        return g;
+      },
+
+      addMotor(x, z, color = 0x1D4ED8, rotY = 0) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.45), new THREE.MeshStandardMaterial({ color }));
+        body.position.y = 0.75;
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.15, 0.4), new THREE.MeshStandardMaterial({ color: 0x0F172A }));
+        seat.position.set(-0.2, 1.05, 0);
+        const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.2, 16);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
+        const w1 = new THREE.Mesh(wheelGeo, wheelMat); w1.rotation.x = Math.PI / 2; w1.position.set(0.7, 0.38, 0);
+        const w2 = new THREE.Mesh(wheelGeo, wheelMat); w2.rotation.x = Math.PI / 2; w2.position.set(-0.7, 0.38, 0);
+        g.add(body, seat, w1, w2);
+        g.position.set(x, 0, z); g.rotation.y = rotY;
+        g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+        this.scene.add(g);
+        return g;
+      },
+
+      addDesk(x, z, opts = {}) {
+        this.makeBox(3.0, 1.0, 1.6, opts.color ?? 0x94A3B8, x, 0.5, z);
+        if (opts.monitor !== false) {
+          this.makeBox(1.3, 0.9, 0.12, 0x0F172A, x, 1.5, z - 0.4);
+          this.makeBox(1.15, 0.75, 0.14, 0x38BDF8, x, 1.5, z - 0.38, { emissive: 0x0284C7, emissiveIntensity: 0.7 });
         }
+        if (opts.chair !== false) this.makeBox(0.8, 1.1, 0.8, 0x1E3159, x, 0.55, z + 1.2);
+      },
 
-        // Raka's House (Left)
-        this.makeBox(8.5, 4.2, 6.2, 0xF8FAFC, -11.5, 2.1, -5.2);
-        const roofGeo = new THREE.ConeGeometry(6.6, 2.4, 4);
-        const roof = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ color: 0x1E3159, roughness: 0.7 }));
-        roof.position.set(-11.5, 5.4, -5.2);
-        roof.rotation.y = Math.PI / 4;
-        roof.castShadow = true;
+      // --- LEVEL 1: Rumah -> trotoar -> kantor BPR (jalan raya di depan) ---
+      buildLevel1() {
+        // Ground & zones
+        this.makeBox(38, 0.8, 24, 0x4D7C0F, 0, -0.4, 0, { castShadow: false });
+        this.makeBox(36, 0.1, 11, 0x84CC16, 0, 0.02, -4.5, { castShadow: false });          // halaman utara
+        this.makeBox(36, 0.18, 1.9, 0xCBD5E1, 0, 0.09, 2.1, { castShadow: false });          // trotoar utara
+        this.makeBox(36, 0.12, 4.7, 0x1F2937, 0, 0.06, 5.35, { castShadow: false });         // jalan raya
+        this.makeBox(36, 0.18, 1.1, 0xCBD5E1, 0, 0.09, 8.25, { castShadow: false });         // trotoar selatan
+        for (let x = -16; x <= 16; x += 4.2) {
+          if (Math.abs(x + 1) < 2) continue;
+          this.makeBox(2.0, 0.14, 0.2, 0xFBBF24, x, 0.13, 5.35, { castShadow: false });
+        }
+        // Zebra cross (x = -1)
+        for (let z = 3.4; z <= 7.4; z += 0.8) {
+          this.makeBox(2.4, 0.15, 0.45, 0xF8FAFC, -1, 0.13, z, { castShadow: false });
+        }
+        this.textSign('ZEBRA CROSS', -1, 2.2, 1.4, 2.6, '#F8FAFC', '#14213D');
+
+        // Rumah Raka (jendela, pintu, teras)
+        this.makeBox(7, 4, 6, 0xF8FAFC, -12, 2, -4.5);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.4, 4), new THREE.MeshStandardMaterial({ color: 0x1E3159, roughness: 0.7 }));
+        roof.position.set(-12, 5.2, -4.5); roof.rotation.y = Math.PI / 4; roof.castShadow = true;
         this.scene.add(roof);
+        this.makeBox(1.8, 1.4, 0.15, 0x38BDF8, -13.6, 2.4, -1.45, { emissive: 0x0284C7, emissiveIntensity: 0.5 }); // jendela
+        this.makeBox(1.3, 2.4, 0.15, 0x92400E, -11, 1.2, -1.45);                                                  // pintu
+        this.makeBox(0.18, 0.18, 0.1, 0xFBBF24, -10.55, 1.2, -1.36);
+        this.makeBox(1.6, 0.8, 1.0, 0xB45309, -8.5, 0.4, -0.9);                                                   // meja teras
+        this.makeBox(0.35, 0.08, 0.6, 0x111827, -8.5, 0.86, -0.9, { emissive: 0x22C55E, emissiveIntensity: 0.6 }); // ponsel
+        this.textSign('RUMAH RAKA', -12, 7.2, -4.5, 3.4);
 
-        this.makeBox(2.2, 1.5, 0.2, 0x38BDF8, -13.2, 2.4, -2.05, { emissive: 0x0284C7, emissiveIntensity: 0.45 });
-        this.makeBox(1.4, 2.5, 0.2, 0x92400E, -9.8, 1.3, -2.05);
-        this.makeBox(1.8, 0.9, 1.1, 0xD97706, -6.5, 0.45, -1.5);
-        this.makeBox(1.6, 0.8, 0.6, 0xEF4444, -2.2, 0.6, 1.5);
+        // Garasi + motor
+        this.makeBox(4.2, 0.25, 4.2, 0x475569, -5, 3.2, -3);
+        [[-6.9, -4.9], [-3.1, -4.9], [-6.9, -1.1], [-3.1, -1.1]].forEach(([x, z]) => this.makeBox(0.2, 3.2, 0.2, 0x64748B, x, 1.6, z));
+        this.addMotor(-5, -2, 0x1D4ED8);
+        this.textSign('GARASI', -5, 3.9, -3, 2.2);
 
-        // SPBU (Center-Right)
-        this.makeBox(6.8, 0.5, 4.4, 0xEF4444, 3.8, 4.2, -4.8);
-        this.makeBox(6.9, 0.2, 4.5, 0xFFFFFF, 3.8, 4.5, -4.8);
-        this.makeBox(0.35, 4.2, 0.35, 0xE2E8F0, 1.0, 2.1, -6.4);
-        this.makeBox(0.35, 4.2, 0.35, 0xE2E8F0, 6.6, 2.1, -6.4);
-        this.makeBox(0.35, 4.2, 0.35, 0xE2E8F0, 1.0, 2.1, -3.2);
-        this.makeBox(0.35, 4.2, 0.35, 0xE2E8F0, 6.6, 2.1, -3.2);
-        this.makeBox(1.1, 2.0, 0.8, 0xF8FAFC, 3.8, 1.0, -4.8);
+        // SPBU
+        this.makeBox(6, 0.45, 4.2, 0xEF4444, 1.5, 4.2, -3.6);
+        [[-1.2, -5.4], [4.2, -5.4], [-1.2, -1.8], [4.2, -1.8]].forEach(([x, z]) => this.makeBox(0.3, 4.2, 0.3, 0xE2E8F0, x, 2.1, z));
+        this.makeBox(0.9, 1.8, 0.7, 0xF8FAFC, 0.4, 0.9, -3.6);
+        this.makeBox(0.9, 1.8, 0.7, 0xF8FAFC, 2.6, 0.9, -3.6);
+        this.addMotor(0.4, -2.3, 0xF97316); this.addMotor(2.6, -2.3, 0x10B981); this.addMotor(-0.4, -0.9, 0x6366F1);
+        this.textSign('SPBU', 1.5, 5.2, -3.6, 2.2, '#EF4444', '#FFFFFF');
 
-        // Warung Sarapan & Road Barrier (Right)
-        this.makeBox(5.2, 3.0, 4.0, 0x10B981, 11.8, 1.5, 1.8);
-        this.makeBox(5.6, 0.4, 4.4, 0x047857, 11.8, 3.1, 1.8);
-        this.makeBox(2.8, 0.8, 0.4, 0xF59E0B, 11.2, 0.4, -5.5);
+        // Jalan samping ditutup (persimpangan)
+        this.makeBox(2.8, 0.14, 11, 0x374151, 6.5, 0.07, -4.5, { castShadow: false });
+        [5.4, 6.5, 7.6].forEach((x, i) => this.makeBox(1.0, 0.9, 0.3, i % 2 ? 0xF8FAFC : 0xF59E0B, x, 0.45, 0.2));
+        this.textSign('JALAN DITUTUP', 6.5, 2.2, 0.2, 2.8, '#F59E0B', '#14213D');
 
-        // 3D Clouds
+        // Warung sarapan
+        this.makeBox(5, 3, 4, 0x10B981, 10.5, 1.5, -4.2);
+        this.makeBox(5.6, 0.25, 2, 0xF59E0B, 10.5, 3.0, -1.6);
+        this.makeBox(3, 0.9, 0.9, 0x92400E, 10.5, 0.45, -1.3);
+        this.textSign('WARUNG', 10.5, 4.0, -4.2, 2.4);
+
+        // Kantor BPR + rekan dengan motor mogok (tanpa helm cadangan)
+        this.makeBox(5, 5, 5, 0xF1F5F9, 15, 2.5, -5);
+        this.makeBox(5.1, 0.9, 0.2, 0x14213D, 15, 4.3, -2.45);
+        this.textSign('BPR', 15, 6.2, -5, 2.0);
+        this.addMotor(13.6, 0.8, 0x64748B, 0.2);
+        this.addPerson(15.6, 0.6, 0x0EA5E9, -0.6);
+
+        // Kendaraan di jalan raya (bahaya nyata!)
+        const carColors = [0xEF4444, 0x0EA5E9, 0xFACC15];
+        carColors.forEach((col, idx) => {
+          const car = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 1.3), new THREE.MeshStandardMaterial({ color: col }));
+          body.position.y = 0.55; body.castShadow = true;
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.15), new THREE.MeshStandardMaterial({ color: 0xE0F2FE }));
+          cabin.position.set(-0.1, 1.15, 0);
+          car.add(body, cabin);
+          const dir = idx === 1 ? -1 : 1;
+          car.position.set(-16 + idx * 11, 0.1, dir > 0 ? 4.2 : 6.5);
+          this.scene.add(car);
+          this.cars.push({ mesh: car, dir, speed: 5.2 + idx * 1.3 });
+        });
+
+        // Awan
         for (let i = 0; i < 5; i++) {
           const cg = new THREE.Group();
           const cMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.9 });
@@ -625,169 +759,151 @@
           this.scene.add(cg);
           this.clouds.push({ mesh: cg, speed: 0.6 + (i % 3) * 0.25 });
         }
-
-        // 3D Cars on Road
-        const carColors = [0xEF4444, 0x0EA5E9];
-        carColors.forEach((col, idx) => {
-          const car = new THREE.Group();
-          const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.75, 1.3), new THREE.MeshStandardMaterial({ color: col }));
-          body.position.y = 0.55;
-          body.castShadow = true;
-          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.15), new THREE.MeshStandardMaterial({ color: 0xE0F2FE }));
-          cabin.position.set(-0.1, 1.15, 0);
-          const brake = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.25, 1.0), new THREE.MeshStandardMaterial({ color: 0x7F1D1D, emissive: 0xEF4444, emissiveIntensity: 0.05 }));
-          brake.position.set(-1.32, 0.6, 0);
-          car.add(body, cabin, brake);
-          const dir = idx === 0 ? 1 : -1;
-          car.position.set(dir * -16, 0.1, idx === 0 ? 3.6 : 6.8);
-          this.scene.add(car);
-          if (dir < 0) car.rotation.y = Math.PI;
-          this.cars.push({ mesh: car, dir, speed: 5.5 + idx * 1.8, vel: 5.5 + idx * 1.8, brake });
-        });
-
-        this.createRain(650, 0x93C5FD);
+        this.createRain(500, 0x93C5FD);
       },
 
-      // --- LEVEL 2: Hari Sibuk di Kantor BPR ---
+      // --- LEVEL 2: Kantor BPR (meja kerja, teller, arsip, parkiran) ---
       buildLevel2() {
         this.makeBox(38, 0.8, 24, 0xCBD5E1, 0, -0.4, 0, { castShadow: false });
-        this.makeBox(36, 0.08, 22, 0xE2E8F0, 0, 0.04, 0, { castShadow: false });
-        this.makeBox(36, 6.2, 0.5, 0xF8FAFC, 0, 3.1, -10.8);
-        this.makeBox(0.5, 6.2, 22, 0xF1F5F9, -17.8, 3.1, 0);
+        this.makeBox(36, 0.08, 16, 0xE2E8F0, 0, 0.04, -2, { castShadow: false });            // lantai kantor
+        this.makeBox(36, 6.2, 0.5, 0xF8FAFC, 0, 3.1, -10.3);
+        this.makeBox(0.5, 6.2, 16, 0xF1F5F9, -17.8, 3.1, -2);
+        this.makeBox(12, 1.3, 0.3, 0x14213D, 0, 4.8, -10);
+        this.textSign('BPR', 0, 4.8, -9.7, 3, '#14213D', '#FBBF24');
 
-        // BPR Header Sign on Back Wall
-        this.makeBox(12, 1.4, 0.35, 0x14213D, 0, 4.8, -10.4);
-        this.makeBox(12.2, 0.25, 0.4, 0xF59E0B, 0, 4.05, -10.4);
+        // Area kerja operasional
+        this.addDesk(-11, -5);  this.addPerson(-9.6, -3.4, 0xA855F7, Math.PI); // rekan minta password
+        this.addDesk(-5, -5);                                                    // PC Raka
+        this.addDesk(0.5, -5);                                                   // laptop email
+        this.makeBox(0.9, 0.5, 0.6, 0xEF4444, 0.5, 2.3, -5.4, { emissive: 0xEF4444, emissiveIntensity: 0.8 }); // notifikasi
+        this.textSign('OPERASIONAL', -5, 3.6, -7.2, 3.2);
 
-        // Workstations with Glowing Blue Monitors
-        const deskCoords = [
-          [-10.5, -2.5], [-4.8, -4.5], [0.8, -5.5], [-3.2, 2.2]
-        ];
-        deskCoords.forEach(([dx, dz]) => {
-          this.makeBox(3.4, 1.1, 1.8, 0x94A3B8, dx, 0.55, dz);
-          this.makeBox(1.4, 0.95, 0.15, 0x0F172A, dx, 1.65, dz - 0.3);
-          this.makeBox(1.25, 0.8, 0.17, 0x38BDF8, dx, 1.65, dz - 0.28, { emissive: 0x0284C7, emissiveIntensity: 0.65 });
-          this.makeBox(0.9, 1.2, 0.9, 0x1E3159, dx, 0.6, dz + 1.1);
-        });
+        // Loket teller & ruang transaksi
+        this.makeBox(9, 1.8, 2.2, 0x1E3159, 10.5, 0.9, -4.2);
+        this.makeBox(9.2, 0.25, 2.4, 0xF59E0B, 10.5, 1.9, -4.2);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(9, 1.3, 0.1), new THREE.MeshStandardMaterial({ color: 0xBAE6FD, transparent: true, opacity: 0.45 }));
+        glass.position.set(10.5, 2.7, -4.2); this.scene.add(glass);
+        this.addPerson(8, -6.2, 0x14213D); this.addPerson(13, -6.2, 0x14213D);   // teller
+        this.addPerson(7.6, -2.2, 0x22C55E, Math.PI);                            // nasabah titip setoran
+        this.addPerson(13.4, -2.2, 0x78716C, Math.PI);                           // nasabah tunai besar
+        this.makeBox(0.6, 0.4, 0.4, 0x16A34A, 13.4, 1.3, -1.8);                  // tas uang
+        this.textSign('TELLER & KAS', 10.5, 4.2, -4.2, 3.2);
 
-        // Teller & CS Counter (Right)
-        this.makeBox(7.5, 1.8, 2.4, 0x1E3159, 9.2, 0.9, -3.2);
-        this.makeBox(7.7, 0.28, 2.6, 0xF59E0B, 9.2, 1.9, -3.2);
-        const glassMat = new THREE.MeshStandardMaterial({ color: 0xBAE6FD, transparent: true, opacity: 0.45 });
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.3, 0.1), glassMat);
-        glass.position.set(9.2, 2.7, -3.2);
-        this.scene.add(glass);
+        // Meja pelaporan & arsip kredit
+        this.addDesk(3, 4.5, { color: 0xCBD5E1 });
+        this.makeBox(0.9, 0.3, 0.7, 0xF8FAFC, 3.8, 1.15, 4.6);
+        this.textSign('PELAPORAN', 3, 3.4, 4.5, 2.6);
+        this.addDesk(10.5, 4.5, { monitor: false, color: 0xB45309 });
+        this.makeBox(1.0, 0.25, 0.8, 0xFDE68A, 10.5, 1.12, 4.5);                 // map nasabah terbuka
+        this.makeBox(2.2, 3.6, 1.4, 0x475569, 14.2, 1.8, 4.5);
+        this.makeBox(2.2, 3.6, 1.4, 0x64748B, 16.4, 1.8, 4.5);
+        this.textSign('ARSIP KREDIT', 12.5, 4.4, 4.5, 3);
 
-        // Filing Cabinets (Back Right)
-        this.makeBox(2.2, 3.6, 1.4, 0x475569, 13.5, 1.8, 3.2);
-        this.makeBox(2.2, 3.6, 1.4, 0x64748B, 11.0, 1.8, 3.2);
-
-        // Parking Zone Strip (Bottom Left)
-        this.makeBox(7.5, 0.1, 4.5, 0x475569, -11.5, 0.05, 6.5, { castShadow: false });
-        this.makeBox(0.8, 0.25, 0.35, 0x3B82F6, -10.5, 0.2, 6.2);
-
-        // NPC Customer pacing in lobby
-        const npc = new THREE.Group();
-        const nBody = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 1.5, 10), new THREE.MeshStandardMaterial({ color: 0x10B981 }));
-        nBody.position.y = 0.85;
-        const nHead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFCD34D }));
-        nHead.position.y = 1.95;
-        npc.add(nBody, nHead);
-        npc.position.set(2, 0, 3.5);
-        this.scene.add(npc);
-        this.npcPacer = npc;
+        // Dinding kaca & parkiran karyawan
+        const gw = new THREE.MeshStandardMaterial({ color: 0xBAE6FD, transparent: true, opacity: 0.35 });
+        [[-12.9, 9.6], [-3.6, 5]].forEach(([x, w]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2.6, 0.15), gw); m.position.set(x, 1.3, 6); this.scene.add(m); });
+        this.makeBox(36, 0.1, 4.6, 0x475569, 0, 0.05, 8.3, { castShadow: false });
+        for (let x = -16; x <= -4; x += 3) this.makeBox(0.12, 0.12, 3, 0xF8FAFC, x, 0.12, 8.3, { castShadow: false });
+        const car = this.makeBox(2.6, 1.0, 1.4, 0x0EA5E9, -14.5, 0.6, 8.3);
+        this.makeBox(0.35, 0.12, 0.2, 0x2563EB, -10, 0.16, 8.2, { emissive: 0x2563EB, emissiveIntensity: 0.8 }); // flashdisk
+        this.textSign('PARKIR KARYAWAN', -12, 2.2, 9.6, 3.2);
       },
 
-      // --- LEVEL 3: Urusan Uang & Komitmen ---
+      // --- LEVEL 3: Warung kopi (kanan) & kamar kos (kiri) ---
       buildLevel3() {
         this.makeBox(38, 0.8, 24, 0x334155, 0, -0.4, 0, { castShadow: false });
-        // Left Zone: Warm Boarding Room
-        this.makeBox(18, 0.12, 21, 0xFDE68A, -9, 0.05, 0, { castShadow: false });
-        this.makeBox(18, 5.5, 0.4, 0xFEF3C7, -9, 2.75, -10.3);
-        this.makeBox(0.4, 5.2, 16, 0xB45309, 0, 2.6, -2.2);
+        this.makeBox(17, 0.12, 15, 0xFDE68A, -8.5, 0.05, -3, { castShadow: false });          // lantai kamar
+        this.makeBox(17, 0.12, 15, 0x3F3F46, 8.5, 0.05, -3, { castShadow: false });           // lantai warung
+        this.makeBox(36, 0.1, 5.5, 0x64748B, 0, 0.04, 7.3, { castShadow: false });            // jalan gang
+        this.makeBox(17, 5.2, 0.4, 0xFEF3C7, -8.5, 2.6, -10.3);
+        this.makeBox(17, 5.2, 0.4, 0x0F172A, 8.5, 2.6, -10.3);
+        this.makeBox(0.4, 5.2, 11, 0xB45309, 0, 2.6, -5);                                     // sekat (pintu di z 0.5..4.5)
 
-        // Bed & Study Desk
-        this.makeBox(4.2, 0.9, 6.2, 0x92400E, -13.5, 0.45, -5.5);
-        this.makeBox(3.9, 0.4, 5.8, 0xFFFFFF, -13.5, 1.05, -5.5);
-        this.makeBox(4.2, 1.1, 2.0, 0xB45309, -7.2, 0.55, 1.2);
-        this.makeBox(1.8, 1.8, 0.2, 0xFFFFFF, 1.8, 2.8, -8.5);
+        // Kamar kos
+        this.makeBox(4.2, 0.9, 6, 0x92400E, -13.5, 0.45, -6.5);                               // kasur
+        this.makeBox(3.9, 0.4, 5.6, 0xFFFFFF, -13.5, 1.05, -6.5);
+        this.makeBox(0.35, 0.06, 0.6, 0x111827, -12.6, 1.3, -5.2, { emissive: 0x22C55E, emissiveIntensity: 0.8 }); // HP grup investasi
+        this.makeBox(2.2, 0.9, 1.2, 0xB45309, -3, 0.45, -6.5);                               // meja samping + brosur
+        this.makeBox(0.8, 0.05, 1.0, 0xF97316, -3, 0.93, -6.5);
+        this.makeBox(3.6, 1.0, 1.6, 0xB45309, -7, 0.5, 1.2);                                  // meja belajar
+        this.makeBox(0.6, 0.15, 0.45, 0x7C2D12, -7.4, 1.08, 1.2);                             // dompet
+        this.makeBox(0.5, 0.2, 0.6, 0xFBBF24, -6.6, 1.12, 1.1, { emissive: 0xFBBF24, emissiveIntensity: 0.4 }); // notifikasi gaji
+        this.makeBox(1.2, 2.4, 3.2, 0x78350F, -16, 1.2, 2.4);                                 // rak + laptop
+        this.makeBox(0.1, 0.6, 0.9, 0x38BDF8, -15.35, 1.7, 2.4, { emissive: 0x0284C7, emissiveIntensity: 0.7 });
+        this.makeBox(1.6, 1.8, 0.1, 0xFFFFFF, -8, 2.9, -10.05);                               // kalender
+        this.makeBox(1.6, 0.35, 0.12, 0xEF4444, -8, 3.65, -10.0);
+        this.makeBox(1.4, 1.0, 1.4, 0x0EA5E9, -2.2, 0.5, -1.2);                               // kursi santai (telepon)
+        this.textSign('KAMAR KOS', -8.5, 5.6, -10, 3);
 
-        // Right Zone: Evening Coffee Shop
-        this.makeBox(18, 0.12, 21, 0x1E293B, 9, 0.05, 0, { castShadow: false });
-        this.makeBox(18, 5.5, 0.4, 0x0F172A, 9, 2.75, -10.3);
-        this.makeBox(7.5, 1.2, 0.3, 0xF59E0B, 9.2, 4.4, -10.0, { emissive: 0xD97706, emissiveIntensity: 0.55 });
-
-        const tableGeo = new THREE.CylinderGeometry(1.7, 1.7, 0.2, 20);
-        const tableMat = new THREE.MeshStandardMaterial({ color: 0x78350F });
-        const t1 = new THREE.Mesh(tableGeo, tableMat);
-        t1.position.set(9.5, 1.1, 2.2);
-        t1.castShadow = true;
-        this.scene.add(t1);
-        this.makeBox(0.3, 1.1, 0.3, 0x451A03, 9.5, 0.55, 2.2);
-
+        // Warung kopi
+        this.makeBox(7.5, 1.2, 0.3, 0xF59E0B, 8.5, 4.4, -10.0, { emissive: 0xD97706, emissiveIntensity: 0.55 });
+        this.textSign('KOPI SORE', 8.5, 4.4, -9.7, 3.2, '#F59E0B', '#14213D');
+        const tableGeo = new THREE.CylinderGeometry(1.5, 1.5, 0.2, 20);
+        const t1 = new THREE.Mesh(tableGeo, new THREE.MeshStandardMaterial({ color: 0x78350F }));
+        t1.position.set(9, 1.1, 0.8); t1.castShadow = true; this.scene.add(t1);
+        this.makeBox(0.3, 1.1, 0.3, 0x451A03, 9, 0.55, 0.8);
+        this.addPerson(10.5, 0.8, 0xDC2626, -Math.PI / 2);                                    // teman mau pinjam uang
         const cafeLight = new THREE.PointLight(0xF59E0B, 1.3, 18);
-        cafeLight.position.set(9.5, 4.2, 2.2);
-        this.scene.add(cafeLight);
-
-        // Rising Coffee Steam Particles
-        const steamGeo = new THREE.SphereGeometry(0.22, 8, 8);
+        cafeLight.position.set(9, 4.2, 0.8); this.scene.add(cafeLight);
+        const steamGeo = new THREE.SphereGeometry(0.2, 8, 8);
         const steamMat = new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.45 });
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 6; i++) {
           const s = new THREE.Mesh(steamGeo, steamMat);
-          s.position.set(9.2 + (i % 3) * 0.3, 1.4 + i * 0.35, 2.2);
+          s.position.set(8.8 + (i % 3) * 0.25, 1.4, 0.8);
           this.scene.add(s);
           this.steamParticles.push({ mesh: s, offset: i * 0.7 });
         }
+
+        // Motor di depan kos
+        this.addMotor(-5, 8.6, 0x1D4ED8);
       },
 
-      // --- LEVEL 4: Ketika Krisis Datang ---
+      // --- LEVEL 4: Kompleks banjir, posko di tempat tinggi, jalan ke BPR ---
       buildLevel4() {
         this.makeBox(38, 0.8, 24, 0x090D16, 0, -0.4, 0, { castShadow: false });
+        // Dataran tinggi posko (tidak tergenang)
+        this.makeBox(13, 0.9, 6.5, 0x57534E, -1.5, 0.45, -6.3);
+        this.textSign('POSKO PENGUNGSIAN', 1, 3.8, -7.5, 3.6, '#16A34A', '#FFFFFF');
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(2.4, 2.6, 4), new THREE.MeshStandardMaterial({ color: 0xF97316 }));
+        tent.position.set(1, 2.2, -7); tent.rotation.y = Math.PI / 4; tent.castShadow = true; this.scene.add(tent);
+        this.makeBox(2.2, 1.4, 1.6, 0x78350F, -5, 1.6, -7);                                  // pos ronda
+        this.makeBox(2.6, 0.2, 2.0, 0x92400E, -5, 2.4, -7);
+        this.textSign('POS RONDA', -5, 3.4, -7, 2.4);
+        this.addPerson(-3.4, -5, 0xA3A3A3); this.addPerson(2.6, -5, 0x60A5FA);
 
-        // Partially Submerged Houses
-        this.makeBox(7.8, 4.5, 6.2, 0x334155, -10.5, 2.25, -4.5);
-        const r1 = new THREE.Mesh(new THREE.ConeGeometry(6.2, 2.3, 4), new THREE.MeshStandardMaterial({ color: 0x0F172A }));
-        r1.position.set(-10.5, 5.6, -4.5);
-        r1.rotation.y = Math.PI / 4;
-        this.scene.add(r1);
-        this.makeBox(1.8, 1.4, 0.2, 0xFBBF24, -11.5, 2.8, -1.35, { emissive: 0xF59E0B, emissiveIntensity: 0.7 });
+        // Rumah Raka (terendam)
+        this.makeBox(7, 4.5, 6, 0x334155, -12, 2.25, -4.5);
+        const r1 = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.3, 4), new THREE.MeshStandardMaterial({ color: 0x0F172A }));
+        r1.position.set(-12, 5.6, -4.5); r1.rotation.y = Math.PI / 4; this.scene.add(r1);
+        this.makeBox(1.8, 1.4, 0.2, 0xFBBF24, -13.2, 2.8, -1.45, { emissive: 0xF59E0B, emissiveIntensity: 0.7 });
+        this.makeBox(1.3, 2.4, 0.15, 0x92400E, -10.8, 1.2, -1.45);
+        this.textSign('RUMAH RAKA', -12, 7.4, -4.5, 3.2);
 
-        this.makeBox(8.2, 5.2, 6.5, 0x1E3159, 9.5, 2.6, -4.8);
-        const r2 = new THREE.Mesh(new THREE.ConeGeometry(6.5, 2.4, 4), new THREE.MeshStandardMaterial({ color: 0x0F172A }));
-        r2.position.set(9.5, 6.3, -4.8);
-        r2.rotation.y = Math.PI / 4;
-        this.scene.add(r2);
+        // Bengkel & toko (biaya darurat)
+        this.makeBox(6, 3.6, 4.5, 0x1E3159, 12.5, 1.8, -5.5);
+        this.textSign('BENGKEL & TOKO', 12.5, 4.4, -3.2, 3.4);
+        this.addMotor(11, -2.3, 0x64748B);
 
-        // Dynamic Waving Flood Water Surface
+        // Jalan menuju BPR & kantor BPR
+        this.makeBox(18, 0.1, 3.2, 0x1F2937, 6, 0.06, 6.2, { castShadow: false });
+        this.textSign('→ KE KANTOR BPR', 4.5, 2.4, 4.4, 3.4, '#F59E0B', '#14213D');
+        this.makeBox(5, 4.6, 4, 0xF1F5F9, 14.5, 2.3, 7.6);
+        this.textSign('BPR', 14.5, 5.6, 7.6, 2);
+
+        // Air banjir bergelombang
         const waterGeo = new THREE.PlaneGeometry(36, 22, 36, 22);
         waterGeo.rotateX(-Math.PI / 2);
         const posAttr = waterGeo.attributes.position;
         this.floodBaseY = [];
-        for (let i = 0; i < posAttr.count; i++) {
-          this.floodBaseY.push(posAttr.getY(i));
-        }
-        const waterMat = new THREE.MeshStandardMaterial({
-          color: 0x0284C7,
-          roughness: 0.25,
-          metalness: 0.35,
-          transparent: true,
-          opacity: 0.84
-        });
-        this.floodMesh = new THREE.Mesh(waterGeo, waterMat);
-        this.floodMesh.position.y = 0.55;
-        this.floodMesh.receiveShadow = true;
+        for (let i = 0; i < posAttr.count; i++) this.floodBaseY.push(posAttr.getY(i));
+        this.floodMesh = new THREE.Mesh(waterGeo, new THREE.MeshStandardMaterial({ color: 0x0284C7, roughness: 0.25, metalness: 0.35, transparent: true, opacity: 0.78 }));
+        this.floodMesh.position.y = 0.4;
         this.scene.add(this.floodMesh);
-
-        // Floating Debris Boxes
-        const debrisSpecs = [
-          [-6, 4.2, 0x92400E], [4.5, 5.5, 0xF59E0B], [12.5, 3.8, 0x64748B], [-1.5, 6.2, 0xD97706]
-        ];
-        debrisSpecs.forEach(([dx, dz, col], idx) => {
-          const m = this.makeBox(1.3, 0.45, 0.9, col, dx, 0.65, dz);
+        [[-7, 3, 0x92400E], [3, 1.5, 0xF59E0B], [9, 2.5, 0x64748B], [-1, 8.5, 0xD97706]].forEach(([dx, dz, col], idx) => {
+          const m = this.makeBox(1.3, 0.45, 0.9, col, dx, 0.55, dz);
           this.debrisMeshes.push({ mesh: m, phase: idx * 1.4 });
         });
-
-        this.createRain(1100, 0x7DD3FC);
+        this.createRain(1000, 0x7DD3FC);
       },
 
       createRain(count, colorHex) {
@@ -802,6 +918,117 @@
         const mat = new THREE.PointsMaterial({ color: colorHex, size: 0.14, transparent: true, opacity: 0.72 });
         this.rainPoints = new THREE.Points(geo, mat);
         this.scene.add(this.rainPoints);
+      },
+
+      emojiSprite(emoji, size = 1.6) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
+        ctx.lineWidth = 8; ctx.strokeStyle = '#14213D'; ctx.stroke();
+        ctx.font = '64px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(emoji, 64, 70);
+        const tex = new THREE.CanvasTexture(c);
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        spr.scale.set(size, size, 1);
+        spr.renderOrder = 5;
+        return spr;
+      },
+
+      addTree(x, z, s = 1) {
+        const trunk = this.makeBox(0.35 * s, 1.4 * s, 0.35 * s, 0x78350F, x, 0.7 * s, z);
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(1.1 * s, 2.4 * s, 8), new THREE.MeshStandardMaterial({ color: 0x15803D, roughness: 0.8 }));
+        leaf.position.set(x, 2.5 * s, z); leaf.castShadow = true;
+        this.scene.add(leaf);
+        return [trunk, leaf];
+      },
+
+      addLamp(x, z) {
+        this.makeBox(0.18, 3.6, 0.18, 0x334155, x, 1.8, z);
+        this.makeBox(0.7, 0.25, 0.5, 0xFDE68A, x, 3.6, z, { emissive: 0xFBBF24, emissiveIntensity: 0.9 });
+        const l = new THREE.PointLight(0xFDE68A, 0.6, 7);
+        l.position.set(x, 3.4, z);
+        this.scene.add(l);
+      },
+
+      addWalker(color, path, speed) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, 1.4, 10), new THREE.MeshStandardMaterial({ color }));
+        body.position.y = 0.8; body.castShadow = true;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 12), new THREE.MeshStandardMaterial({ color: 0xFCD34D }));
+        head.position.y = 1.8;
+        g.add(body, head);
+        g.position.set(path[0][0], 0, path[0][1]);
+        this.scene.add(g);
+        this.walkers.push({ mesh: g, path, speed, t: Math.random() });
+      },
+
+      buildScenery(levelId) {
+        if (levelId === 1) {
+          [[-16, -9], [-8, -9.5], [9, -9], [16, -9], [-15, 9.6], [-6, 9.7], [5, 9.6], [14, 9.7]].forEach(([x, z]) => this.addTree(x, z));
+          [[-14, 2.9], [-3, 2.9], [8.6, 2.9], [-8, 7.9], [10, 7.9]].forEach(([x, z]) => this.addLamp(x, z));
+          this.addWalker(0xA855F7, [[-15, 8.3], [15, 8.3]], 0.04);
+        } else if (levelId === 2) {
+          [[-16.5, -9.5], [16.5, -9.5], [-16.5, 4.8]].forEach(([x, z]) => {
+            this.makeBox(0.9, 0.9, 0.9, 0xB45309, x, 0.45, z);
+            const pl = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 10), new THREE.MeshStandardMaterial({ color: 0x16A34A }));
+            pl.position.set(x, 1.5, z); this.scene.add(pl);
+          });
+          this.addWalker(0xEC4899, [[-3, 1.2], [6, 1.2]], 0.05);
+        } else if (levelId === 3) {
+          this.addTree(16, 9.4, 0.8); this.addTree(-16.5, 9.4, 0.8);
+          this.addLamp(3, 9.2); this.addLamp(-10, 9.2);
+          this.addWalker(0x22C55E, [[2, 9], [15, 9]], 0.04);
+        } else {
+          [[-16, 8.5], [-8, 9.4], [16.5, 1]].forEach(([x, z]) => this.addTree(x, z, 0.9));
+          this.addLamp(-3, 4.4); this.addLamp(9, 4.4);
+        }
+      },
+
+      buildTips(levelId) {
+        const spots = {
+          1: [[0.0, 44.7], [43.8, 13.2], [76.6, 18.4], [89.1, 62.1]],
+          2: [[3.1, 44.7], [65.6, 7.9], [98.4, 52.6], [34.4, 95.3]],
+          3: [[1.6, 44.7], [37.5, 2.6], [93.8, 13.2], [56.2, 96.3]],
+          4: [[3.1, 60.5], [43.8, 5.3], [71.9, 34.2], [78.1, 86.8]]
+        }[levelId] || [];
+        const taken = app.state.tipsTaken || [];
+        spots.forEach(([px, py], i) => {
+          const id = `L${levelId}T${i}`;
+          if (taken.includes(id)) return;
+          const pos = this.toWorld(px, py);
+          const coin = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.55, 0.55, 0.16, 24),
+            new THREE.MeshStandardMaterial({ color: 0xFBBF24, emissive: 0xF59E0B, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.3 })
+          );
+          coin.rotation.x = Math.PI / 2;
+          coin.position.set(pos.x, 1.2, pos.z);
+          coin.castShadow = true;
+          this.scene.add(coin);
+          this.tips.push({ id, index: i, mesh: coin, pos, taken: false });
+        });
+      },
+
+      buildGuideArrow() {
+        const g = new THREE.Group();
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 12), new THREE.MeshBasicMaterial({ color: 0xF59E0B }));
+        cone.rotation.x = Math.PI / 2;
+        cone.position.z = 1.6;
+        g.add(cone);
+        g.visible = false;
+        this.scene.add(g);
+        this.guideArrow = g;
+      },
+
+      setGuide(hs) {
+        this.guideHs = hs || null;
+      },
+
+      setMode(mode) {
+        this.mode = mode;
+        if (mode === 'auto') { this.keys = {}; this.joy = { x: 0, z: 0 }; }
       },
 
       buildRaka() {
@@ -927,7 +1154,11 @@
           pillarMesh.position.set(pos3D.x, 1.2, pos3D.z);
           this.scene.add(pillarMesh);
 
-          this.waypoints.push({ hs, pos3D, ringMesh, pillarMesh, done: isDone });
+          const icon = this.emojiSprite(isDone ? '✅' : hs.icon, 1.5);
+          icon.position.set(pos3D.x, 3.1, pos3D.z);
+          this.scene.add(icon);
+
+          this.waypoints.push({ hs, pos3D, ringMesh, pillarMesh, icon, done: isDone });
         });
       },
 
@@ -941,6 +1172,13 @@
           return;
         }
         const target = this.toWorld(xPct, yPct);
+        this.walkToWorld(target);
+      },
+
+      walkToWorld(target) {
+        if (!this.rakaTarget) return;
+        target.x = Math.max(-17, Math.min(17, target.x));
+        target.z = Math.max(-10.5, Math.min(10.5, target.z));
         this.rakaTarget.copy(target);
         this.isWalking = true;
         this.zoomFocus = false;
@@ -975,17 +1213,48 @@
         }
       },
 
-      stopDrag() {
-        world3D.isDragging = false;
-      },
-
       bindControls() {
-        window.addEventListener('pointerup', this.stopDrag); // referensi sama, tidak menumpuk
         const el = this.renderer.domElement;
         el.addEventListener('pointerdown', e => {
           this.isDragging = true;
           this.prevPointer = { x: e.clientX, y: e.clientY };
+          this.downPos = { x: e.clientX, y: e.clientY };
         });
+        this.handlers.pointerup = e => {
+          const wasDown = this.isDragging;
+          this.isDragging = false;
+          if (!wasDown || !this.downPos || !this.renderer) return;
+          const moved = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
+          this.downPos = null;
+          if (moved > 8 || this.mode !== 'explore' || this.locked) return;
+          // Tap/klik lantai = jalan ke titik itu
+          const rect = el.getBoundingClientRect();
+          const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+          const ray = new THREE.Raycaster();
+          ray.setFromCamera(ndc, this.camera);
+          const hit = new THREE.Vector3();
+          if (ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) {
+            this.walkToWorld(hit);
+            sound.play('step');
+          }
+        };
+        window.addEventListener('pointerup', this.handlers.pointerup);
+
+        const keyMap = { arrowup: 'f', w: 'f', arrowdown: 'b', s: 'b', arrowleft: 'l', a: 'l', arrowright: 'r', d: 'r' };
+        this.handlers.keydown = e => {
+          const tag = (e.target && e.target.tagName) || '';
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          const k = keyMap[(e.key || '').toLowerCase()];
+          if (!k || this.mode !== 'explore') return;
+          e.preventDefault();
+          this.keys[k] = true;
+        };
+        this.handlers.keyup = e => {
+          const k = keyMap[(e.key || '').toLowerCase()];
+          if (k) this.keys[k] = false;
+        };
+        window.addEventListener('keydown', this.handlers.keydown);
+        window.addEventListener('keyup', this.handlers.keyup);
         el.addEventListener('pointermove', e => {
           if (!this.isDragging) return;
           const dx = e.clientX - this.prevPointer.x;
@@ -1028,6 +1297,22 @@
         const dt = Math.min(this.clock.getDelta(), 0.05);
         const elapsed = this.clock.getElapsedTime();
 
+        // 0. Manual movement (keyboard / d-pad), relative to camera
+        if (this.rakaGroup && this.mode === 'explore' && !this.locked) {
+          let ix = (this.keys.r ? 1 : 0) - (this.keys.l ? 1 : 0) + this.joy.x;
+          let iz = (this.keys.f ? 1 : 0) - (this.keys.b ? 1 : 0) + this.joy.z;
+          if (ix !== 0 || iz !== 0) {
+            const len = Math.hypot(ix, iz); ix /= len; iz /= len;
+            const fx = -Math.sin(this.camAzimuth), fz = -Math.cos(this.camAzimuth);
+            const rx = Math.cos(this.camAzimuth), rz = -Math.sin(this.camAzimuth);
+            const step = dt * 6.2;
+            const nx = this.rakaPos.x + (fx * iz + rx * ix) * step * 3;
+            const nz = this.rakaPos.z + (fz * iz + rz * ix) * step * 3;
+            this.rakaTarget.set(Math.max(-17, Math.min(17, nx)), 0, Math.max(-10.5, Math.min(10.5, nz)));
+            this.zoomFocus = false;
+          }
+        }
+
         // 1. Move Raka smoothly toward destination
         if (this.rakaGroup) {
           const diff = new THREE.Vector3().subVectors(this.rakaTarget, this.rakaPos);
@@ -1053,7 +1338,7 @@
           } else {
             if (this.isWalking) {
               this.isWalking = false;
-              this.zoomFocus = true;
+              this.zoomFocus = this.mode === 'auto';
               if (this.pathLine) this.pathLine.visible = false;
               if (this.onArrive) { const cb = this.onArrive; this.onArrive = null; cb(); }
             }
@@ -1065,14 +1350,53 @@
           }
         }
 
-        // 2. Animate Waypoint Rings
+        // 2. Animate Waypoint Rings + proximity trigger (explore)
         this.waypoints.forEach((wp, idx) => {
+          if (wp.icon) wp.icon.position.y = 3.1 + Math.sin(elapsed * 2 + idx) * 0.18;
           if (!wp.done) {
             const pulse = 1 + Math.sin(elapsed * 4 + idx) * 0.18;
             wp.ringMesh.scale.set(pulse, pulse, 1);
             wp.pillarMesh.rotation.y = elapsed * 1.2;
+            if (this.mode === 'explore' && !this.locked && this.rakaPos) {
+              const d = Math.hypot(this.rakaPos.x - wp.pos3D.x, this.rakaPos.z - wp.pos3D.z);
+              if (d < 1.7) app.onReachWaypoint(wp.hs);
+            }
           }
         });
+
+        // 2b. Hidden tip coins
+        this.tips.forEach(t => {
+          if (t.taken) return;
+          t.mesh.rotation.z = elapsed * 2.4;
+          t.mesh.position.y = 1.2 + Math.sin(elapsed * 3 + t.index) * 0.2;
+          if (this.rakaPos && !this.locked && Math.hypot(this.rakaPos.x - t.pos.x, this.rakaPos.z - t.pos.z) < 1.4) {
+            t.taken = true;
+            t.mesh.visible = false;
+            app.collectTip(this.levelId, t.id, t.index);
+          }
+        });
+
+        // 2c. Ambient walkers
+        this.walkers.forEach(w => {
+          w.t += dt * w.speed;
+          const k = (Math.sin(w.t * Math.PI * 2) + 1) / 2;
+          const [a, b] = w.path;
+          const px = a[0] + (b[0] - a[0]) * k, pz = a[1] + (b[1] - a[1]) * k;
+          w.mesh.rotation.y = Math.atan2(px - w.mesh.position.x, pz - w.mesh.position.z) || w.mesh.rotation.y;
+          w.mesh.position.set(px, Math.abs(Math.sin(elapsed * 8)) * 0.08, pz);
+        });
+
+        // 2d. Guide arrow toward next objective
+        if (this.guideArrow) {
+          const show = this.mode === 'explore' && this.guideHs && this.rakaPos;
+          this.guideArrow.visible = !!show;
+          if (show) {
+            const tg = this.toWorld(this.guideHs.x, this.guideHs.y);
+            this.guideArrow.position.set(this.rakaPos.x, 0.25 + Math.sin(elapsed * 4) * 0.05, this.rakaPos.z);
+            this.guideArrow.rotation.y = Math.atan2(tg.x - this.rakaPos.x, tg.z - this.rakaPos.z);
+            this.guideArrow.visible = Math.hypot(tg.x - this.rakaPos.x, tg.z - this.rakaPos.z) > 2.2;
+          }
+        }
 
         // 3. Animate Ambient Environment
         if (this.rainPoints) {
@@ -1091,25 +1415,37 @@
           if (c.mesh.position.x > 20) c.mesh.position.x = -20;
         });
 
-        // Keselamatan jalan: kendaraan berhenti bila ada pejalan kaki di badan jalan
-        const onRoad = this.levelId === 1 && this.rakaPos && this.rakaPos.z > 0.9 && this.rakaPos.z < 9.5;
-        let stoppedCars = 0;
+        // Keselamatan jalan raya (Level 1): zebra cross & risiko tertabrak
+        const onRoad = this.levelId === 1 && this.rakaPos && this.rakaPos.z > 3.0 && this.rakaPos.z < 7.7;
+        const onZebra = onRoad && Math.abs(this.rakaPos.x + 1) < 1.4;
+        if (onRoad && !onZebra && !this.locked) {
+          const now = performance.now();
+          if (!this._roadWarn || now - this._roadWarn > 3500) {
+            this._roadWarn = now;
+            app.showToast('Bahaya! Kamu berjalan di badan jalan. Menyeberanglah lewat zebra cross.');
+          }
+        }
         this.cars.forEach(c => {
-          const ahead = (this.rakaPos.x - c.mesh.position.x) * c.dir; // >0 = Raka di depan mobil
-          const mustStop = onRoad && ahead > -1.8 && ahead < 8;
-          const brakeDist = mustStop ? Math.max(0, ahead - 2.4) : Infinity;
-          let v = c.speed;
-          if (mustStop) { v = brakeDist < 0.3 ? 0 : Math.min(c.speed, brakeDist * 1.6); }
-          c.vel = (c.vel ?? c.speed) + (v - (c.vel ?? c.speed)) * Math.min(1, dt * 6);
-          if (mustStop && brakeDist < 0.3) c.vel = 0;
-          c.mesh.position.x += dt * c.vel * c.dir;
-          if (c.vel < 0.5) stoppedCars++;
-          if (c.brake) c.brake.material.emissiveIntensity = c.vel < c.speed * 0.6 ? 1.2 : 0.05;
+          const cx = c.mesh.position.x;
+          // Mobil berhenti bila ada pejalan kaki di zebra cross di depannya
+          const approaching = c.dir > 0 ? (cx < -1 && cx > -6) : (cx > -1 && cx < 4);
+          const stopForZebra = onZebra && approaching;
+          // Mobil melambat di depan pejalan kaki (tapi tetap berisiko!)
+          const ahead = onRoad && !onZebra && Math.abs(this.rakaPos.z - c.mesh.position.z) < 1.2 && (this.rakaPos.x - cx) * c.dir > 0 && Math.abs(this.rakaPos.x - cx) < 4;
+          const speedFactor = stopForZebra ? 0 : ahead ? 0.55 : 1;
+          if (!this.locked) c.mesh.position.x += dt * c.speed * c.dir * speedFactor;
+          if (onRoad && !onZebra && !this.locked && Math.abs(this.rakaPos.x - c.mesh.position.x) < 1.7 && Math.abs(this.rakaPos.z - c.mesh.position.z) < 0.95) {
+            // Tertabrak: kembalikan Raka ke trotoar
+            this.rakaPos.set(this.rakaPos.x, 0, 2.1);
+            this.rakaTarget.copy(this.rakaPos);
+            this.rakaGroup.position.copy(this.rakaPos);
+            this.keys = {}; this.joy = { x: 0, z: 0 };
+            app.roadHit();
+          }
+
           if (c.dir > 0 && c.mesh.position.x > 19) c.mesh.position.x = -19;
           if (c.dir < 0 && c.mesh.position.x < -19) c.mesh.position.x = 19;
         });
-        if (onRoad && !this.wasOnRoad) app.onEnterRoad(stoppedCars);
-        this.wasOnRoad = onRoad;
 
         if (this.npcPacer) {
           this.npcPacer.position.x = 2 + Math.sin(elapsed * 0.9) * 3.5;
@@ -1151,7 +1487,9 @@
         // 4. Cinematic Camera Tracking
         const desiredTarget = this.camMode === 'top'
           ? new THREE.Vector3(0, 0, 0)
-          : new THREE.Vector3(this.rakaPos.x * 0.65, 1.8, this.rakaPos.z * 0.55);
+          : this.mode === 'explore'
+            ? new THREE.Vector3(this.rakaPos.x * 0.9, 1.8, this.rakaPos.z * 0.85)
+            : new THREE.Vector3(this.rakaPos.x * 0.65, 1.8, this.rakaPos.z * 0.55);
         this.camTarget.lerp(desiredTarget, 0.06);
 
         const activeDist = this.zoomFocus && this.camMode === 'follow' ? Math.max(13.5, this.camDist - 4.5) : this.camDist;
@@ -1166,6 +1504,26 @@
 
         // 6. Sync 2D Projected HTML Labels & Speech Bubble
         this.syncOverlays();
+        this.drawMinimap();
+      },
+
+      drawMinimap() {
+        const c = document.getElementById('minimap');
+        if (!c || !this.rakaPos) return;
+        const ctx = c.getContext('2d');
+        const W = c.width, H = c.height;
+        const mx = x => ((x + 17) / 34) * W, mz = z => ((z + 10.5) / 21) * H;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(13,22,41,.78)'; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = 'rgba(251,191,36,.6)'; ctx.lineWidth = 2; ctx.strokeRect(1, 1, W - 2, H - 2);
+        this.tips.forEach(t => { if (!t.taken) { ctx.fillStyle = '#FBBF24'; ctx.fillRect(mx(t.pos.x) - 2, mz(t.pos.z) - 2, 4, 4); } });
+        this.waypoints.forEach(wp => {
+          const isGuide = this.guideHs && wp.hs.id === this.guideHs.id;
+          ctx.beginPath(); ctx.arc(mx(wp.pos3D.x), mz(wp.pos3D.z), isGuide ? 6 : 4, 0, Math.PI * 2);
+          ctx.fillStyle = wp.done ? '#10B981' : isGuide ? '#EF4444' : '#F8FAFC'; ctx.fill();
+        });
+        ctx.beginPath(); ctx.arc(mx(this.rakaPos.x), mz(this.rakaPos.z), 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#3B82F6'; ctx.fill(); ctx.strokeStyle = '#FFF'; ctx.lineWidth = 2; ctx.stroke();
       },
 
       syncOverlays() {
@@ -1283,14 +1641,14 @@
         badgeColor: 'bg-blue-100 text-blue-800',
         sceneTitle: 'Diorama 3D Rumah & Jalan Pagi Raka',
         hotspots: [
-          { id: 'hs1', questionId: 'L1Q1', label: 'Jendela Cuaca', icon: '🌧️', x: 16, y: 28 },
-          { id: 'hs2', questionId: 'L1Q2', label: 'Ponsel di Meja', icon: '📱', x: 31, y: 52 },
-          { id: 'hs3', questionId: 'L1Q3', label: 'Ban Motor', icon: '🛞', x: 47, y: 72 },
-          { id: 'hs4', questionId: 'L1Q4', label: 'SPBU Antre', icon: '⛽', x: 64, y: 36 },
-          { id: 'hs5', questionId: 'L1Q5', label: 'Persimpangan', icon: '🚧', x: 82, y: 28 },
-          { id: 'hs6', questionId: 'L1Q6', label: 'Warung Sarapan', icon: '🍜', x: 75, y: 66 },
-          { id: 'hs7', questionId: 'L1Q7', label: 'Pintu Rumah', icon: '🔑', x: 20, y: 70 },
-          { id: 'hs8', questionId: 'L1Q8', label: 'Rekan Nebeng', icon: '🏍️', x: 89, y: 56 }
+          { id: 'hs1', questionId: 'L1Q1', label: 'Jendela Cuaca', icon: '🌧️', x: 7.5, y: 52.1 },
+          { id: 'hs2', questionId: 'L1Q2', label: 'Ponsel di Teras', icon: '📱', x: 23.4, y: 53.2 },
+          { id: 'hs3', questionId: 'L1Q3', label: 'Ban Motor (Garasi)', icon: '🛞', x: 34.4, y: 53.2 },
+          { id: 'hs4', questionId: 'L1Q4', label: 'SPBU Antre', icon: '⛽', x: 54.7, y: 53.2 },
+          { id: 'hs5', questionId: 'L1Q5', label: 'Jalan Ditutup', icon: '🚧', x: 70.3, y: 58.4 },
+          { id: 'hs6', questionId: 'L1Q6', label: 'Warung Sarapan', icon: '🍜', x: 82.8, y: 54.2 },
+          { id: 'hs7', questionId: 'L1Q7', label: 'Pintu Rumah', icon: '🔑', x: 15.6, y: 52.1 },
+          { id: 'hs8', questionId: 'L1Q8', label: 'Rekan Nebeng (Depan BPR)', icon: '🏍️', x: 95.6, y: 60.0 }
         ],
         questions: [
           {
@@ -1706,14 +2064,14 @@
         badgeColor: 'bg-amber-100 text-amber-800',
         sceneTitle: 'Interior 3D Ruang Operasional & Teller BPR',
         hotspots: [
-          { id: 'h2_1', questionId: 'L2Q1', label: 'Meja Rekan Kerja', icon: '🔑', x: 18, y: 44 },
-          { id: 'h2_2', questionId: 'L2Q2', label: 'PC Terbuka', icon: '💻', x: 35, y: 34 },
-          { id: 'h2_3', questionId: 'L2Q3', label: 'Notifikasi Email', icon: '📧', x: 52, y: 28 },
-          { id: 'h2_4', questionId: 'L2Q4', label: 'Loket Teller', icon: '💵', x: 74, y: 38 },
-          { id: 'h2_5', questionId: 'L2Q5', label: 'Berkas Nasabah', icon: '📁', x: 84, y: 65 },
-          { id: 'h2_6', questionId: 'L2Q6', label: 'Kalender Laporan', icon: '📊', x: 60, y: 68 },
-          { id: 'h2_7', questionId: 'L2Q7', label: 'Lantai Parkiran', icon: '💾', x: 22, y: 74 },
-          { id: 'h2_8', questionId: 'L2Q8', label: 'Transaksi Tunai', icon: '🏦', x: 42, y: 62 }
+          { id: 'h2_1', questionId: 'L2Q1', label: 'Meja Rekan Kerja', icon: '🔑', x: 15.6, y: 37.4 },
+          { id: 'h2_2', questionId: 'L2Q2', label: 'PC Raka', icon: '💻', x: 34.4, y: 37.4 },
+          { id: 'h2_3', questionId: 'L2Q3', label: 'Laptop Email', icon: '📧', x: 51.6, y: 37.4 },
+          { id: 'h2_4', questionId: 'L2Q4', label: 'Loket Teller', icon: '💵', x: 73.8, y: 45.3 },
+          { id: 'h2_5', questionId: 'L2Q5', label: 'Meja Arsip Kredit', icon: '📁', x: 82.8, y: 62.6 },
+          { id: 'h2_6', questionId: 'L2Q6', label: 'Meja Pelaporan', icon: '📊', x: 59.4, y: 62.6 },
+          { id: 'h2_7', questionId: 'L2Q7', label: 'Parkir Karyawan', icon: '💾', x: 18.8, y: 88.9 },
+          { id: 'h2_8', questionId: 'L2Q8', label: 'Ruang Transaksi Tunai', icon: '🏦', x: 91.9, y: 45.3 }
         ],
         questions: [
           {
@@ -2129,14 +2487,14 @@
         badgeColor: 'bg-emerald-100 text-emerald-800',
         sceneTitle: 'Diorama 3D Kamar Kos & Warung Kopi Sore',
         hotspots: [
-          { id: 'h3_1', questionId: 'L3Q1', label: 'Teman Datang', icon: '🤝', x: 78, y: 58 },
-          { id: 'h3_2', questionId: 'L3Q2', label: 'Dompet & Gaji', icon: '👛', x: 22, y: 54 },
-          { id: 'h3_3', questionId: 'L3Q3', label: 'Iklan Investasi', icon: '📈', x: 46, y: 30 },
-          { id: 'h3_4', questionId: 'L3Q4', label: 'Brosur Cicilan HP', icon: '📲', x: 64, y: 36 },
-          { id: 'h3_5', questionId: 'L3Q5', label: 'Buku Tabungan', icon: '🏦', x: 18, y: 32 },
-          { id: 'h3_6', questionId: 'L3Q6', label: 'STNK Motor', icon: '🛵', x: 38, y: 72 },
-          { id: 'h3_7', questionId: 'L3Q7', label: 'Kalender Tagihan', icon: '📅', x: 56, y: 68 },
-          { id: 'h3_8', questionId: 'L3Q8', label: 'Telepon Saudara', icon: '📞', x: 85, y: 30 }
+          { id: 'h3_1', questionId: 'L3Q1', label: 'Warung Kopi (Teman)', icon: '🤝', x: 73.1, y: 63.7 },
+          { id: 'h3_2', questionId: 'L3Q2', label: 'Meja Belajar (Gaji)', icon: '👛', x: 28.1, y: 66.8 },
+          { id: 'h3_3', questionId: 'L3Q3', label: 'HP di Kasur', icon: '📈', x: 15.6, y: 28.9 },
+          { id: 'h3_4', questionId: 'L3Q4', label: 'Brosur Cicilan HP', icon: '📲', x: 40.6, y: 26.8 },
+          { id: 'h3_5', questionId: 'L3Q5', label: 'Laptop Aplikasi Bank', icon: '🏦', x: 7.5, y: 68.9 },
+          { id: 'h3_6', questionId: 'L3Q6', label: 'Motor & STNK', icon: '🛵', x: 34.4, y: 84.7 },
+          { id: 'h3_7', questionId: 'L3Q7', label: 'Kalender Dinding', icon: '📅', x: 25.0, y: 6.8 },
+          { id: 'h3_8', questionId: 'L3Q8', label: 'Kursi Santai (Telepon)', icon: '📞', x: 43.1, y: 54.2 }
         ],
         questions: [
           {
@@ -2558,12 +2916,12 @@
         badgeColor: 'bg-red-100 text-red-800',
         sceneTitle: 'Diorama 3D Perumahan Terendam Banjir Malam',
         hotspots: [
-          { id: 'h4_1', questionId: 'L4Q1', label: 'Air Masuk Rumah', icon: '🌊', x: 20, y: 65 },
-          { id: 'h4_2', questionId: 'L4Q2', label: 'HP Terendam', icon: '📵', x: 38, y: 45 },
-          { id: 'h4_3', questionId: 'L4Q3', label: 'Koordinasi Kantor', icon: '🏢', x: 55, y: 32 },
-          { id: 'h4_4', questionId: 'L4Q4', label: 'Biaya Darurat', icon: '💸', x: 72, y: 54 },
-          { id: 'h4_5', questionId: 'L4Q5', label: 'Isu Viral Medsos', icon: '📢', x: 84, y: 34 },
-          { id: 'h4_6', questionId: 'L4Q6', label: 'Evaluasi Pasca Krisis', icon: '📋', x: 50, y: 74 }
+          { id: 'h4_1', questionId: 'L4Q1', label: 'Rumah Raka (Air Masuk)', icon: '🌊', x: 15.6, y: 46.8 },
+          { id: 'h4_2', questionId: 'L4Q2', label: 'Posko Pengungsian', icon: '📵', x: 53.1, y: 36.3 },
+          { id: 'h4_3', questionId: 'L4Q3', label: 'Jalan ke Kantor BPR', icon: '🏢', x: 64.1, y: 73.2 },
+          { id: 'h4_4', questionId: 'L4Q4', label: 'Bengkel & Toko', icon: '💸', x: 89.1, y: 39.5 },
+          { id: 'h4_5', questionId: 'L4Q5', label: 'Pos Ronda (Medsos)', icon: '📢', x: 34.4, y: 25.8 },
+          { id: 'h4_6', questionId: 'L4Q6', label: 'Kantor BPR (Evaluasi)', icon: '📋', x: 92.2, y: 76.3 }
         ],
         questions: [
           {
@@ -2926,9 +3284,12 @@
         timerInterval: null,
         timerRemaining: 20,
         pollData: null,
-
         characterId: 'raka',
-        roadPopupShownForLevel: null,
+
+        // Mode & exploration
+        playMode: 'explore',     // 'explore' | 'auto'
+        tipsTaken: [],
+        triggeredId: null,
 
         // Auto-flow
         autoTimers: [],
@@ -2949,15 +3310,12 @@
         return n || this.character().name;
       },
 
+      // Satu kali ganti, supaya nama yang mengandung "Raka" tidak terganti dua kali
       personalize(text) {
-        const c = this.character();
         const nm = this.charName();
-        const hon = c.gender === 'P' ? 'Mbak' : 'Mas';
-        return String(text)
-          .replace(/Mas Raka/g, `${hon} ${nm}`)
-          .replace(/"Rak,/g, `"${nm},`)
-          .replace(/Raka/g, nm)
-          .replace(/\{n\}/g, nm);
+        const hon = this.character().gender === 'P' ? 'Mbak' : 'Mas';
+        const map = { 'Mas Raka': `${hon} ${nm}`, 'ya Mas,': `ya ${hon},`, '"Rak,': `"${nm},`, 'RAKA': nm.toUpperCase() };
+        return String(text).replace(/Mas Raka|ya Mas,|"Rak,|RAKA|Raka|\{n\}/g, m => map[m] || nm);
       },
 
       selectCharacter(id) {
@@ -3003,48 +3361,13 @@
         if (this.state.currentView === 'levels') this.render();
       },
 
-      onEnterRoad(stoppedCars) {
-        // Popup edukasi risiko saat berada di badan jalan (sekali per level, berikutnya toast singkat)
-        if (this.state.roadPopupShownForLevel === this.state.currentLevelId) {
-          this.showToast(stoppedCars > 0
-            ? `${this.charName()} berada di badan jalan, ${stoppedCars} kendaraan berhenti menunggu. Tetap waspada!`
-            : `${this.charName()} sedang di badan jalan. Lihat kiri-kanan sebelum melangkah.`);
-          return;
-        }
-        this.state.roadPopupShownForLevel = this.state.currentLevelId;
-        const vp = document.getElementById('three-viewport');
-        if (!vp) return;
-        const old = document.getElementById('road-risk-card');
-        if (old) old.remove();
-        const card = document.createElement('div');
-        card.id = 'road-risk-card';
-        card.className = 'absolute left-1/2 -translate-x-1/2 top-16 z-40 w-[92%] max-w-lg bg-white rounded-2xl shadow-2xl border-2 border-red-400 overflow-hidden modal-enter';
-        card.innerHTML = `
-          <div class="bg-red-600 text-white px-4 py-2.5 flex items-center justify-between gap-2">
-            <span class="font-extrabold text-sm">⚠️ Risiko di Badan Jalan</span>
-            <button onclick="this.closest('#road-risk-card').remove()" class="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-sm" aria-label="Tutup">✕</button>
-          </div>
-          <div class="p-4 space-y-2 text-xs sm:text-sm text-slate-700">
-            <p><strong>${this.charName()} sedang berada di badan jalan.</strong> Kendaraan di sekitarnya otomatis berhenti, tetapi di dunia nyata tidak selalu demikian.</p>
-            <div class="grid grid-cols-2 gap-2">
-              <div class="rounded-xl bg-red-50 border border-red-200 p-2"><div class="text-[11px] font-extrabold text-red-700">Kemungkinan</div>Tinggi: lalu lintas padat, jalan licin saat hujan.</div>
-              <div class="rounded-xl bg-red-50 border border-red-200 p-2"><div class="text-[11px] font-extrabold text-red-700">Dampak</div>Fatal: cedera berat, tidak bisa bekerja.</div>
-            </div>
-            <p><strong>Kontrol yang tepat:</strong> menyeberang di zebra cross atau jembatan penyeberangan, lihat kanan-kiri, jangan sambil main HP, dan beri isyarat tangan ke pengendara.</p>
-            <p class="text-[11px] text-slate-500">Prinsipnya sama dengan di BPR: risiko tidak hilang hanya karena "biasanya aman".</p>
-          </div>`;
-        vp.appendChild(card);
-        sound.play('bad');
-        setTimeout(() => { const c = document.getElementById('road-risk-card'); if (c) c.remove(); }, 9000);
+      matchedControl(question) {
+        const ids = [].concat(question.reducedBy || []);
+        return CONTROL_CARDS.find(c => ids.includes(c.id) && this.state.selectedControls.includes(c.id)) || null;
       },
 
-      skipBridge() {
-        if (typeof this.pendingStep === 'function') {
-          const fn = this.pendingStep;
-          this.pendingStep = null;
-          this.clearAuto();
-          fn();
-        }
+      allPassed() {
+        return LEVELS_DATA.every(l => this.state.levelHistory[l.id]?.passed);
       },
 
       orderedHotspots(level) {
@@ -3078,10 +3401,12 @@
         this.state.paused = !this.state.paused;
         const btn = document.getElementById('btn-pause');
         if (btn) btn.innerHTML = this.state.paused ? '▶ Lanjutkan' : '⏸ Jeda';
+        world3D.locked = this.state.paused;
+        this.clearPending();
         if (this.state.paused) {
           this.clearAuto();
           world3D.onArrive = null;
-          this.setNarration('Permainan dijeda. Tekan "Lanjutkan" atau klik titik kejadian untuk meneruskan.', false);
+          this.setNarration('Permainan dijeda. Tekan "Lanjutkan" untuk meneruskan.', false);
         } else {
           this.scheduleAuto();
         }
@@ -3132,9 +3457,9 @@
         const hs = this.nextHotspot(level);
         if (!hs) return;
         const q = level.questions.find(x => x.id === hs.questionId);
-
         const name = this.charName();
-        const isIntro = this.state.introShownForLevel !== level.id;
+        const label = this.personalize(hs.label);
+        const explore = this.state.playMode === 'explore' && world3D.webglSupported;
         const intros = {
           1: `Pukul 06.30. ${name} bersiap berangkat. Ada briefing wajib di kantor BPR pukul 08.00...`,
           2: `Pukul 09.00. ${name} tiba di kantor BPR. Antrean nasabah mulai ramai dan pekerjaan menumpuk...`,
@@ -3142,40 +3467,33 @@
           4: `Pukul 23.30. Hujan deras sejak sore tak kunjung berhenti. Air mulai naik di kompleks rumah...`
         };
 
-        // Langkah 3: berjalan ke lokasi, kuis muncul setelah benar-benar tiba
-        const walk = () => {
+        world3D.setGuide(hs);
+        world3D.setMode(this.state.playMode);
+
+        const go = () => {
           this.pendingStep = null;
           this.setBridgeSkip(false);
-          this.setNarration(`${q.time} · ${name} berjalan menuju ${hs.label.toLowerCase()} (${q.place})...`);
-          const target = { x: Math.max(8, Math.min(90, hs.x - 3)), y: Math.max(18, Math.min(84, hs.y + 4)) };
-          this.state.rakaPos = target;
-          const dest = document.getElementById(`wp-label-${hs.id}`);
-          if (dest) dest.classList.add('scale-110');
-          sound.play('step');
-          this.setWalkUI('walking');
-          const arrive = () => this.arriveAt(hs, q);
-          if (world3D.webglSupported && world3D.rakaTarget) {
-            world3D.onArrive = arrive;
-            world3D.setRakaDestination(target.x, target.y);
-          } else {
-            world3D.setRakaDestination(target.x, target.y);
-            this.walkArrive = arrive;
-            this.later(() => { this.walkArrive = null; arrive(); }, 1500);
+          if (explore) {
+            const tipLeft = 4 - (this.state.tipsTaken || []).filter(t => t.startsWith(`L${level.id}T`)).length;
+            this.setNarration(`Tujuan: ${label} (${q.time}). Jalan dengan WASD/panah, ketuk lantai, atau tombol arah.${tipLeft > 0 ? ` Ada ${tipLeft} koin tips tersembunyi!` : ''}`);
+            return;
           }
+          this.setNarration(`${q.time} · ${name} berjalan menuju ${label} (${this.personalize(q.place)})...`);
+          const target = { x: Math.max(3, Math.min(97, hs.x)), y: Math.max(4, Math.min(96, hs.y + 4)) };
+          this.state.rakaPos = target;
+          sound.play('step');
+          this.walkTo(target, hs, q);
         };
 
-        // Langkah 2: bahasa pengantar kegiatan + apa yang akan dianalisis
         const bridge = () => {
-          const text = this.personalize(BRIDGES[q.id] || `${name} menuju ${hs.label}.`);
+          const text = this.personalize(BRIDGES[q.id] || `${name} menuju ${label}.`);
           this.setNarration(text);
           this.setBridgeSkip(true);
-          this.pendingStep = walk;
-          const readMs = Math.max(5000, Math.min(11000, text.length * 55));
-          this.later(walk, readMs);
+          this.pendingStep = go;
+          this.later(go, Math.max(5000, Math.min(11000, text.length * 55)));
         };
 
-        // Langkah 1: intro bab (hanya di awal level)
-        if (isIntro) {
+        if (this.state.introShownForLevel !== level.id) {
           this.state.introShownForLevel = level.id;
           this.setNarration(intros[level.id] || level.subtitle);
           this.setBridgeSkip(true);
@@ -3186,40 +3504,46 @@
         }
       },
 
-      // Tiba di lokasi: soal TIDAK langsung dibuka, tunggu tombol "Buka Soal"
-      arriveAt(hs, q) {
+      // Tiba di lokasi: soal menunggu tombol "Buka Soal"
+      arriveAndAsk(hs, q) {
         if (this.state.currentView !== 'play') return;
+        if (world3D.rakaPos) this.state.rakaPos = world3D.toPct(world3D.rakaPos);
+        this.clearAuto();
+        this.clearPending();
+        world3D.onArrive = null;
+        world3D.locked = true;
         this.pendingQuestion = q;
         const lines = ['Eh, ada apa ini?', 'Hmm... harus hati-hati.', 'Waduh, gimana nih?', 'Tunggu sebentar...'];
         this.showBubble(lines[this.state.completedQuestionIds.length % lines.length]);
-        this.setNarration(`${this.charName()} sudah sampai di ${hs.label.toLowerCase()}. Tekan "Buka Soal" bila sudah siap.`, false);
+        this.setNarration(`${this.charName()} sudah sampai di ${this.personalize(hs.label)}. Tekan "Buka Soal" bila sudah siap.`, false);
         this.setWalkUI('arrived');
         sound.play('shield');
       },
 
-      openPendingQuestion() {
-        const q = this.pendingQuestion;
-        if (!q) return;
-        this.pendingQuestion = null;
-        this.hideBubble();
-        this.setWalkUI('idle');
-        this.openQuestionModal(q);
+      walkTo(target, hs, q) {
+        const arrive = () => { this.walkArrive = null; this.arriveAndAsk(hs, q); };
+        this.setWalkUI('walking');
+        if (world3D.webglSupported && world3D.rakaTarget) {
+          world3D.onArrive = arrive;
+          world3D.setRakaDestination(target.x, target.y);
+        } else {
+          world3D.setRakaDestination(target.x, target.y);
+          this.walkArrive = arrive;
+          this.later(arrive, 1500);
+        }
       },
 
-      skipWalk() {
-        sound.play('click');
-        if (world3D.webglSupported && world3D.rakaTarget && world3D.rakaPos) {
-          world3D.rakaPos.copy(world3D.rakaTarget);
-          if (world3D.rakaGroup) world3D.rakaGroup.position.copy(world3D.rakaPos);
-          if (world3D.camTarget) world3D.camTarget.set(world3D.rakaPos.x * 0.65, 1.8, world3D.rakaPos.z * 0.55);
-        } else if (world3D.onArrive) {
-          const cb = world3D.onArrive; world3D.onArrive = null; cb();
-        } else {
-          // fallback mode: jalankan tiba sekarang
-          const pending = this.state.autoTimers.slice();
-          this.clearAuto();
-          if (this.walkArrive) { const cb = this.walkArrive; this.walkArrive = null; cb(); }
-        }
+      skipBridge() {
+        const fn = this.pendingStep;
+        if (!fn) return;
+        this.pendingStep = null;
+        this.clearAuto();
+        fn();
+      },
+
+      setBridgeSkip(show) {
+        const b = document.getElementById('btn-skip-bridge');
+        if (b) b.classList.toggle('hidden', !show);
       },
 
       setWalkUI(mode) {
@@ -3229,9 +3553,117 @@
         openBtns.forEach(b => b.classList.toggle('hidden', mode !== 'arrived'));
       },
 
-      setBridgeSkip(show) {
-        const b = document.getElementById('btn-skip-bridge');
-        if (b) b.classList.toggle('hidden', !show);
+      skipWalk() {
+        sound.play('click');
+        if (world3D.webglSupported && world3D.rakaTarget) {
+          world3D.rakaPos.copy(world3D.rakaTarget);
+          world3D.rakaGroup.position.copy(world3D.rakaPos);
+        } else if (this.walkArrive) {
+          this.clearAuto();
+          this.walkArrive();
+        }
+        this.setWalkUI('idle');
+      },
+
+      clearPending() {
+        this.pendingQuestion = null;
+        this.pendingStep = null;
+        this.walkArrive = null;
+        this.hideBubble();
+        this.setWalkUI('idle');
+        this.setBridgeSkip(false);
+      },
+
+      openPendingQuestion() {
+        const q = this.pendingQuestion;
+        if (!q) return;
+        this.clearPending();
+        this.openQuestionModal(q);
+      },
+
+      onReachWaypoint(hs) {
+        const level = LEVELS_DATA.find(l => l.id === this.state.currentLevelId);
+        if (!level || this.state.completedQuestionIds.includes(hs.questionId)) return;
+        if (level.feature === 'branching') {
+          const nextHs = this.nextHotspot(level);
+          if (nextHs && nextHs.id !== hs.id) {
+            const now = Date.now();
+            if (now - world3D.lastBlockToast > 2500) {
+              world3D.lastBlockToast = now;
+              sound.play('bad');
+              this.showToast(`Ikuti kronologi krisis: datangi "${this.personalize(nextHs.label)}" dulu!`);
+            }
+            return;
+          }
+        }
+        const q = level.questions.find(x => x.id === hs.questionId);
+        world3D.keys = {}; world3D.joy = { x: 0, z: 0 };
+        world3D.rakaTarget.copy(world3D.rakaPos);
+        this.arriveAndAsk(hs, q);
+      },
+
+      collectTip(levelId, id, index) {
+        const TIPS = {
+          1: ['Risiko = Kemungkinan × Dampak. Prakiraan hujan 80% berarti kemungkinannya tinggi.',
+              'Kontrol preventif mencegah kejadian; kontrol detektif menemukan masalah lebih awal.',
+              'Risiko residual adalah risiko yang masih tersisa setelah kontrol diterapkan.',
+              'Bias optimisme membuat orang meremehkan kemungkinan kejadian buruk.'],
+          2: ['Jangan berbagi password: setiap transaksi tercatat atas nama pemilik akun.',
+              'Clean desk & clear screen termasuk kontrol keamanan informasi paling murah.',
+              'Bank tidak pernah meminta OTP melalui WhatsApp, SMS, atau email.',
+              'Transaksi mencurigakan dilaporkan ke petugas APU PPT tanpa memberi tahu nasabah (anti tipping-off).'],
+          3: ['Prinsip 5C kredit: Character, Capacity, Capital, Collateral, Condition.',
+              'Jaga total cicilan (DSR) di kisaran maksimal 30% dari penghasilan.',
+              'Investasi harus Legal & Logis: cek izin di OJK sebelum menyetor dana.',
+              'Maturity gap = ketidaksesuaian waktu uang masuk dengan kewajiban jatuh tempo.'],
+          4: ['BCP memastikan layanan tetap berjalan saat terjadi gangguan.',
+              'RPO = batas data yang boleh hilang; RTO = batas waktu pemulihan layanan.',
+              'Hoaks bisa memicu rush; klarifikasi hanya lewat kanal resmi.',
+              'Evaluasi pasca-insiden memperkuat tahap pemantauan risiko.']
+        };
+        if (!this.state.tipsTaken.includes(id)) this.state.tipsTaken.push(id);
+        sound.play('shield');
+        this.state.indicators.safety = Math.min(100, this.state.indicators.safety + 3);
+        this.updateHUD({ money: 0, time: 0, safety: 3 });
+        const count = this.state.tipsTaken.filter(t => t.startsWith(`L${levelId}T`)).length;
+        const el = document.getElementById('tip-count');
+        if (el) el.textContent = `${count}/4`;
+        const vp = document.getElementById('three-viewport');
+        if (!vp) return;
+        const card = document.createElement('div');
+        card.className = 'tip-card absolute left-1/2 bottom-20 z-40 w-[88%] max-w-md bg-amber-50 border-2 border-amber-400 text-navy rounded-2xl shadow-2xl px-4 py-3 pointer-events-none';
+        card.innerHTML = `<div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-700">Koin Tips Risiko ${count}/4 · +3 Keselamatan</div><div class="text-sm font-semibold leading-snug mt-0.5">${(TIPS[levelId] || [])[index] || ''}</div>`;
+        vp.appendChild(card);
+        setTimeout(() => card.remove(), 4200);
+      },
+
+      setPlayMode(mode) {
+        sound.play('click');
+        this.state.playMode = mode;
+        world3D.setMode(mode);
+        if (world3D.rakaPos) this.state.rakaPos = world3D.toPct(world3D.rakaPos);
+        this.render();
+      },
+
+      roadHit() {
+        sound.play('bad');
+        this.state.indicators.safety = Math.max(0, this.state.indicators.safety - 10);
+        this.state.indicators.time = Math.max(0, this.state.indicators.time - 5);
+        this.updateHUD({ money: 0, time: -5, safety: -10 });
+        const vp = document.getElementById('three-viewport');
+        if (vp) { vp.classList.remove('shake-3d'); void vp.offsetWidth; vp.classList.add('shake-3d'); }
+        this.showToast('Tertabrak! Menyeberang sembarangan = kemungkinan tinggi × dampak fatal. Keselamatan -10, Waktu -5.');
+        if (this.state.indicators.safety <= 0 || this.state.indicators.time <= 0) {
+          this.clearAuto();
+          this.finishLevel(true);
+        }
+      },
+
+      dpad(dir, on) {
+        const v = { up: [0, 1], down: [0, -1], left: [-1, 0], right: [1, 0] }[dir];
+        if (!v) return;
+        if (on) { world3D.joy = { x: v[0], z: v[1] }; }
+        else { world3D.joy = { x: 0, z: 0 }; }
       },
 
       jumpToHotspot(hotspotId) {
@@ -3243,29 +3675,25 @@
           const nextHs = this.nextHotspot(level);
           if (nextHs && nextHs.id !== hotspotId) {
             sound.play('bad');
-            this.showToast(`Ikuti kronologi krisis: selesaikan "${nextHs.label}" lebih dulu!`);
+            this.showToast(`Ikuti kronologi krisis: selesaikan "${this.personalize(nextHs.label)}" lebih dulu!`);
             return;
           }
         }
 
         this.clearAuto();
+        this.clearPending();
+        world3D.locked = false;
         sound.play('step');
         const q = level.questions.find(x => x.id === hs.questionId);
-        this.setNarration(`${q.time} · ${this.charName()} menuju ${hs.label.toLowerCase()}...`);
-        const target = { x: Math.max(8, Math.min(90, hs.x - 3)), y: Math.max(18, Math.min(84, hs.y + 4)) };
-        this.state.rakaPos = target;
-        this.pendingStep = null;
-        this.setBridgeSkip(false);
-        this.pendingQuestion = null;
-        this.hideBubble();
-        this.setWalkUI('walking');
-        if (world3D.webglSupported && world3D.rakaTarget) {
-          world3D.onArrive = () => this.arriveAt(hs, q);
-          world3D.setRakaDestination(target.x, target.y);
+        this.setNarration(`${q.time} · ${this.charName()} menuju ${this.personalize(hs.label)}...`);
+        world3D.setGuide(hs);
+        // Jelajah bebas: kejadian terpicu saat mendekati titik; mode otomatis: saat sampai
+        const explore = this.state.playMode === 'explore' && world3D.webglSupported;
+        if (explore) {
+          this.setWalkUI('walking');
+          world3D.setRakaDestination(hs.x, hs.y);
         } else {
-          world3D.setRakaDestination(target.x, target.y);
-          this.walkArrive = () => this.arriveAt(hs, q);
-          this.later(() => { const cb = this.walkArrive; this.walkArrive = null; if (cb) cb(); }, 950);
+          this.walkTo({ x: hs.x, y: hs.y }, hs, q);
         }
       },
 
@@ -3345,12 +3773,12 @@
         this.state.completedQuestionIds = [];
         this.state.decisions = [];
         this.state.branchFlags = {};
-        this.state.rakaPos = { x: 14, y: 62 };
+        this.state.rakaPos = ({ 1: { x: 3, y: 61 }, 2: { x: 25, y: 68 }, 3: { x: 65.6, y: 92 }, 4: { x: 3, y: 55 } })[levelId] || { x: 14, y: 62 };
         this.state.introShownForLevel = null;
-        this.state.roadPopupShownForLevel = null;
         this.state.paused = false;
         this.pendingStep = null;
         this.pendingQuestion = null;
+        this.state.tipsTaken = (this.state.tipsTaken || []).filter(t => !t.startsWith(`L${levelId}T`));
 
         const level = LEVELS_DATA.find(l => l.id === levelId);
         if (level.feature === 'controls') {
@@ -3381,11 +3809,6 @@
         sound.play('best');
         this.state.currentView = 'play';
         this.render();
-      },
-
-      matchedControl(question) {
-        const ids = [].concat(question.reducedBy || []);
-        return CONTROL_CARDS.find(c => ids.includes(c.id) && this.state.selectedControls.includes(c.id)) || null;
       },
 
       openQuestionModal(question) {
@@ -3879,10 +4302,6 @@
         };
       },
 
-      allPassed() {
-        return LEVELS_DATA.every(l => this.state.levelHistory[l.id]?.passed);
-      },
-
       showSummary() {
         if (!this.allPassed()) {
           this.showToast('Sertifikat terbuka setelah keempat level lulus.');
@@ -3958,6 +4377,8 @@
         const backdrop = document.getElementById('modal-backdrop');
         const content = document.getElementById('modal-content');
         content.innerHTML = innerHtml;
+        world3D.locked = true;
+        world3D.keys = {};
         backdrop.classList.remove('hidden');
         backdrop.classList.add('flex');
       },
@@ -3966,6 +4387,7 @@
         const backdrop = document.getElementById('modal-backdrop');
         backdrop.classList.add('hidden');
         backdrop.classList.remove('flex');
+        world3D.locked = false;
       },
 
       updateHUD(delta) {
@@ -4022,7 +4444,9 @@
           root.innerHTML = this.renderPlayScene();
           const level = LEVELS_DATA.find(l => l.id === this.state.currentLevelId);
           this.later(() => {
+            world3D.mode = this.state.playMode;
             world3D.init('three-viewport', level, this.state.completedQuestionIds, this.state.rakaPos);
+            world3D.locked = false;
             this.scheduleAuto();
           }, 50);
         }
@@ -4075,7 +4499,7 @@
                     <label for="input-player-name" class="block text-xs font-extrabold uppercase tracking-wider text-navy mb-1.5">
                       Nama Karakter / Peserta
                     </label>
-                    <input id="input-player-name" type="text" value="${this.state.playerName}" placeholder="Masukkan nama Anda..." maxlength="30" oninput="this.value = app.cleanName(this.value); app.state.playerName = this.value.trim();"
+                    <input id="input-player-name" type="text" value="${this.state.playerName}" placeholder="Masukkan nama Anda..." maxlength="30" oninput="this.value = app.cleanName(this.value); app.state.playerName = this.value.trim(); document.getElementById('selected-char-name').textContent = app.charName();"
                       class="w-full px-4 py-3 rounded-xl bg-white border border-slate-300 focus:border-navy focus:ring-2 focus:ring-navy/20 outline-none font-bold text-navy text-base" />
                   </div>
 
@@ -4101,7 +4525,7 @@
                               <circle cx="27.5" cy="28" r="1.6" fill="#0F172A"/><circle cx="36.5" cy="28" r="1.6" fill="#0F172A"/>
                               <path d="M28 33 Q32 36 36 33" stroke="#0F172A" stroke-width="1.6" fill="none" stroke-linecap="round"/>
                             </svg>
-                            <div class="text-sm font-extrabold text-navy">${c.name} ${sel ? '✓' : ''}</div>
+                            <div class="text-sm font-extrabold text-navy break-words"><span ${sel ? 'id="selected-char-name"' : ''}>${sel ? this.charName() : c.name}</span> ${sel ? '✓' : ''}</div>
                             <div class="text-[10px] text-slate-500 leading-tight">${c.gender === 'P' ? 'Perempuan' : 'Laki-laki'} · ${c.desc}</div>
                           </button>`;
                       }).join('')}
@@ -4193,7 +4617,7 @@
           <div class="space-y-6">
             <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-amber-600">Halo, ${this.state.playerName}!</div>
+                <div class="text-xs font-bold uppercase tracking-wider text-amber-600">Halo, ${this.charName()}!</div>
                 <h2 class="text-2xl sm:text-3xl font-extrabold text-navy">Pilih Skenario 3D Hari Ini</h2>
                 <p class="text-sm text-slate-600">Capai skor minimal <strong>60</strong> di setiap level untuk membuka tahapan berikutnya.</p>
               </div>
@@ -4406,7 +4830,11 @@
                   <span class="text-amber-400">📍 ${this.personalize(level.sceneTitle)}</span>
                   <span class="hidden md:inline text-slate-300 font-medium">• Geser layar untuk putar kamera 3D</span>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <div class="flex rounded-lg overflow-hidden border border-amber-400/50 mr-1">
+                    <button onclick="app.setPlayMode('explore')" class="px-2.5 py-1 text-[11px] font-extrabold ${this.state.playMode === 'explore' ? 'bg-amber-500 text-navy' : 'bg-white/5 text-slate-200'}">🧭 Jelajah Bebas</button>
+                    <button onclick="app.setPlayMode('auto')" class="px-2.5 py-1 text-[11px] font-extrabold ${this.state.playMode === 'auto' ? 'bg-amber-500 text-navy' : 'bg-white/5 text-slate-200'}">🎬 Cerita Otomatis</button>
+                  </div>
                   <button onclick="world3D.setCameraPreset('follow')" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-amber-300 transition-colors">
                     🎥 Ikuti ${this.charName()}
                   </button>
@@ -4449,24 +4877,42 @@
                         </div>
                         <span class="mt-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold shadow whitespace-nowrap
                           ${isDone ? 'bg-emerald-900/90 text-emerald-100 line-through' : 'bg-navy/90 text-white group-hover:bg-amber-500 group-hover:text-navy'}">
-                          ${level.feature === 'branching' ? `${idx + 1}. ` : ''}${hs.label}
+                          ${level.feature === 'branching' ? `${idx + 1}. ` : ''}${this.personalize(hs.label)}
                         </span>
                       </div>
                     </button>
                   `;
                 }).join('')}
 
-                <!-- Tombol besar di dalam area 3D -->
-                <div class="absolute bottom-12 left-1/2 -translate-x-1/2 z-30 flex gap-2">
+                <!-- Tombol alur -->
+                <div class="absolute bottom-36 left-1/2 -translate-x-1/2 z-30 flex gap-2 whitespace-nowrap">
                   <button onclick="app.skipWalk()"
                     class="js-skip-walk hidden btn-3d px-4 py-2.5 rounded-2xl bg-white/95 border-2 border-slate-300 text-navy font-extrabold text-sm">⏩ Lewati Perjalanan</button>
                   <button onclick="app.openPendingQuestion()"
                     class="js-open-quiz hidden btn-3d px-6 py-3 rounded-2xl bg-emerald-600 border-2 border-emerald-700 text-white font-extrabold text-base shadow-xl">📖 Buka Soal</button>
                 </div>
 
+                <!-- Mini-map + tips counter -->
+                <div class="absolute top-16 right-3 z-30 flex flex-col items-end gap-1.5 pointer-events-none">
+                  <canvas id="minimap" width="136" height="84" class="rounded-xl shadow-lg w-[110px] h-[68px] sm:w-[136px] sm:h-[84px]"></canvas>
+                  <span class="px-2 py-0.5 rounded-lg bg-navy/90 text-amber-300 text-[10px] font-extrabold border border-amber-400/40">🪙 Koin Tips <span id="tip-count">${(this.state.tipsTaken || []).filter(t => t.startsWith(`L${level.id}T`)).length}/4</span></span>
+                </div>
+
+                ${this.state.playMode === 'explore' ? `
+                  <!-- D-pad (HP & laptop) -->
+                  <div class="absolute bottom-3 right-3 z-30 grid grid-cols-3 gap-1.5 select-none" style="touch-action:none">
+                    <span></span>
+                    <button class="dpad-btn" aria-label="Maju" onpointerdown="app.dpad('up',true)" onpointerup="app.dpad('up',false)" onpointerleave="app.dpad('up',false)" onpointercancel="app.dpad('up',false)">▲</button>
+                    <span></span>
+                    <button class="dpad-btn" aria-label="Kiri" onpointerdown="app.dpad('left',true)" onpointerup="app.dpad('left',false)" onpointerleave="app.dpad('left',false)" onpointercancel="app.dpad('left',false)">◀</button>
+                    <button class="dpad-btn" aria-label="Mundur" onpointerdown="app.dpad('down',true)" onpointerup="app.dpad('down',false)" onpointerleave="app.dpad('down',false)" onpointercancel="app.dpad('down',false)">▼</button>
+                    <button class="dpad-btn" aria-label="Kanan" onpointerdown="app.dpad('right',true)" onpointerup="app.dpad('right',false)" onpointerleave="app.dpad('right',false)" onpointercancel="app.dpad('right',false)">▶</button>
+                  </div>
+                ` : ''}
+
                 <!-- Bottom Hint Pill inside 3D Viewport -->
-                <div class="absolute bottom-3 left-3 z-20 px-3 py-1 rounded-xl bg-black/45 backdrop-blur-sm text-[11px] text-slate-200 pointer-events-none">
-                  🖱️ Geser untuk memutar sudut pandang • Scroll untuk zoom
+                <div class="absolute bottom-3 left-3 z-20 max-w-[55%] px-3 py-1 rounded-xl bg-black/45 backdrop-blur-sm text-[10px] sm:text-[11px] text-slate-200 pointer-events-none">
+                  ${this.state.playMode === 'explore' ? 'WASD/panah atau tombol arah untuk jalan • Ketuk lantai untuk menuju titik • Geser untuk putar kamera' : 'Geser untuk memutar kamera • Scroll untuk zoom'}
                 </div>
               </div>
 
@@ -4476,10 +4922,6 @@
                   class="px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0 bg-navy text-white hover:bg-navy-light">${this.state.paused ? '▶ Lanjutkan' : '⏸ Jeda'}</button>
                 <button id="btn-skip-bridge" onclick="app.skipBridge()"
                   class="hidden px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0 bg-amber-500 text-navy hover:bg-amber-400">⏭ Lanjut</button>
-                <button onclick="app.skipWalk()"
-                  class="js-skip-walk hidden px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0 bg-slate-700 text-white hover:bg-slate-600">⏩ Lewati Perjalanan</button>
-                <button onclick="app.openPendingQuestion()"
-                  class="js-open-quiz hidden px-3 py-1.5 rounded-xl text-xs font-extrabold shrink-0 bg-emerald-600 text-white hover:bg-emerald-500 animate-pulse">📖 Buka Soal</button>
                 <span class="text-[11px] font-extrabold text-slate-500 uppercase shrink-0">Alur Cerita:</span>
                 ${this.orderedHotspots(level).map((hs, idx) => {
                   const isDone = this.state.completedQuestionIds.includes(hs.questionId);
@@ -4490,7 +4932,7 @@
                       class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5 transition-all
                         ${isDone ? 'bg-emerald-100 text-emerald-800 cursor-default' : isNext ? 'bg-amber-400 text-navy animate-pulse cursor-pointer' : 'bg-white border border-slate-300 text-slate-600 hover:border-navy cursor-pointer'}">
                       <span>${isDone ? '✓' : hs.icon}</span>
-                      <span>${hs.label}</span>
+                      <span>${this.personalize(hs.label)}</span>
                     </button>
                   `;
                 }).join('')}
@@ -4667,7 +5109,7 @@
                 </div>
                 <p class="text-xs text-slate-500 font-semibold pt-2">Diberikan kepada:</p>
                 <h2 class="text-3xl sm:text-4xl font-extrabold text-navy tracking-tight underline decoration-amber-400 decoration-4 underline-offset-8">
-                  ${this.state.playerName}
+                  ${this.charName()}
                 </h2>
                 <p class="text-sm text-slate-600 max-w-xl mx-auto pt-3">
                   Telah menyelesaikan simulasi interaktif 3D <strong>"Sehari Bersama Risiko"</strong> yang mencakup pengendalian risiko operasional, TI/siber, kredit, likuiditas, kepatuhan, dan kontinuitas bisnis BPR.
