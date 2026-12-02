@@ -274,8 +274,14 @@
               <h3 class="font-extrabold text-navy text-xs sm:text-sm uppercase tracking-wide">
                 🗺️ Urutan Level (otomatis 1 → 4)
               </h3>
-              <span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                1 Garis Checkpoint = 1 Pertanyaan
+              <span class="flex items-center gap-1.5">
+                <span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                  1 Garis Checkpoint = 1 Pertanyaan
+                </span>
+                <button onclick="game.resetProgress()" title="Hapus progres level & sertifikat nama ini di HP ini"
+                  class="text-[10px] font-bold text-red-700 bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full cursor-pointer">
+                  ↺ Reset Progres
+                </button>
               </span>
             </div>
 
@@ -460,6 +466,17 @@
     <div id="finish-modal-card" class="w-full max-w-3xl bg-white rounded-3xl shadow-2xl border-2 border-amber-400 overflow-hidden my-auto modal-pop">
       <!-- Dynamic Podium, 5x5 Heatmap, Review & Certificate -->
     </div>
+  </div>
+
+  <!-- Bilah saat menonton pembalap lain -->
+  <div id="spectate-bar" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 z-[45] items-center gap-2 px-3 py-2 rounded-2xl bg-navy/95 border-2 border-amber-400 text-white shadow-2xl w-[94vw] max-w-md">
+    <button onclick="game.spectateCycle(-1)" class="w-9 h-9 rounded-xl bg-white/10 font-bold cursor-pointer" aria-label="Sebelumnya">◀</button>
+    <div class="flex-1 min-w-0 text-center">
+      <div class="text-[9px] font-extrabold uppercase tracking-wider text-amber-300">👁 Menonton</div>
+      <div id="spectate-info" class="text-xs font-extrabold truncate">-</div>
+    </div>
+    <button onclick="game.spectateCycle(1)" class="w-9 h-9 rounded-xl bg-white/10 font-bold cursor-pointer" aria-label="Berikutnya">▶</button>
+    <button onclick="game.closeSpectate()" class="px-3 h-9 rounded-xl bg-amber-500 text-navy text-xs font-extrabold cursor-pointer">Hasil</button>
   </div>
 
   <!-- SERTIFIKAT (logo.png & ttd.png dipakai bila file-nya ada di folder yang sama) -->
@@ -671,6 +688,16 @@
             g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
             o.connect(g); g.connect(this.ctx.destination);
             o.start(now); o.stop(now + 0.075);
+              } else if (type === 'bump') {
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            o.type = 'square';
+            o.frequency.setValueAtTime(150, now);
+            o.frequency.exponentialRampToValueAtTime(55, now + 0.12);
+            g.gain.setValueAtTime(0.1, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            o.connect(g); g.connect(this.ctx.destination);
+            o.start(now); o.stop(now + 0.15);
           } else if (type === 'beep') {
             const o = this.ctx.createOscillator();
             const g = this.ctx.createGain();
@@ -1438,9 +1465,19 @@
       playersRef: null,
       startRef: null,
       serverOffset: 0,
+      lastAck: 0,
+      beatCount: 0,
+      reconciling: false,
       lastStartTs: 0,
 
       init() {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          try { if (this.db) this.db.goOnline(); } catch (e) {}
+          this.lastAck = Date.now();
+          this.reconcile();
+          if (window.game) window.game.rewake();
+        });
         const randNum = Math.floor(10 + Math.random() * 89);
         this.playerName = `KAIA_${randNum}`;
         try { this.playerName = cleanText(localStorage.getItem('kaia_name')) || this.playerName; } catch (e) {}
@@ -1490,6 +1527,7 @@
           wrongCount: window.game ? window.game.wrongCount : 0,
           finished: window.game ? window.game.passedFinish : false,
           finishTime: window.game ? window.game.finishTime : 0,
+          beat: Math.floor(Date.now() / 15000),
           ...(window.game ? window.game.resultFields() : {})
         });
         try { localStorage.setItem('kaia_name', this.playerName); } catch (e) {}
@@ -1535,6 +1573,11 @@
         this.heartbeatTimer = setInterval(() => {
           this.pruneStalePeers();
           this.updateLocalProfile();
+          // Tulisan tidak dikonfirmasi server = koneksi mati diam-diam (HP tidur): paksa sambung ulang
+          if (this.connected && Date.now() - this.lastAck > 12000) this.forceReconnect();
+          // Saat menunggu (lobby / sudah finis) tarik data terbaru tanpa bergantung pada event
+          const st = window.game && window.game.state;
+          if (++this.beatCount % 2 === 0 && (st === 'menu' || st === 'finished')) this.reconcile();
         }, 1800);
 
         if (typeof firebase === 'undefined') {
@@ -1572,6 +1615,7 @@
         const offsetRef = this.db.ref('.info/serverTimeOffset');
         const connRef = this.db.ref('.info/connected');
         this.refs = [this.playersRef, this.startRef, offsetRef, connRef];
+        this.lastAck = Date.now();
 
         offsetRef.on('value', s => { this.serverOffset = s.val() || 0; });
 
@@ -1594,13 +1638,44 @@
           if (this.peersMap.delete(s.key) && window.game && window.game.state === 'menu') this.renderRoster();
         });
 
-        this.startRef.on('value', s => {
-          const v = s.val();
-          // Abaikan aba-aba lama yang masih tersimpan di database
-          if (!v || v.ts <= this.lastStartTs || Date.now() + this.serverOffset - v.ts > 8000) return;
-          this.lastStartTs = v.ts;
-          this.handleIncomingPacket({ ...v, type: 'start_race' });
-        }, fail);
+        this.startRef.on('value', s => this.checkStart(s.val()), fail);
+      },
+
+      checkStart(v) {
+        // Abaikan aba-aba lama yang masih tersimpan di database
+        if (!v || v.ts <= this.lastStartTs || Date.now() + this.serverOffset - v.ts > 20000) return;
+        this.lastStartTs = v.ts;
+        this.handleIncomingPacket({ ...v, type: 'start_race' });
+      },
+
+      forceReconnect() {
+        if (!this.db) return;
+        this.lastAck = Date.now();
+        this.setNetBadge('Menyambung ulang...', false);
+        try {
+          this.db.goOffline();
+          setTimeout(() => { try { this.db.goOnline(); } catch (e) {} }, 400);
+        } catch (e) {}
+      },
+
+      // Ambil keadaan room langsung dari server (cadangan bila ada event yang terlewat)
+      reconcile() {
+        if (!this.playersRef || !this.startRef || this.reconciling) return;
+        this.reconciling = true;
+        setTimeout(() => { this.reconciling = false; }, 10000);
+        Promise.all([this.playersRef.once('value'), this.startRef.once('value')]).then(([players, start]) => {
+          const present = new Set();
+          players.forEach(c => { present.add(c.key); this.handleIncomingPacket({ ...c.val(), type: 'presence' }); });
+          this.peersMap.forEach((v, k) => { if (!present.has(k)) this.peersMap.delete(k); });
+          if (window.game && window.game.state === 'menu') this.renderRoster();
+          this.checkStart(start.val());
+        }).catch(() => {}).finally(() => { this.reconciling = false; });
+      },
+
+      forceSync() {
+        audio.play('click');
+        this.forceReconnect();
+        setTimeout(() => this.reconcile(), 2500);
       },
 
       broadcastPacket(packet) {
@@ -1610,7 +1685,8 @@
         const write = type === 'start_race'
           ? this.startRef.set({ ...data, ts: firebase.database.ServerValue.TIMESTAMP })
           : this.playersRef.child(this.myId).set(data);
-        write.catch(err => this.setNetBadge(`Gagal kirim data (${err.code || err.message})`, false));
+        write.then(() => { this.lastAck = Date.now(); })
+          .catch(err => this.setNetBadge(`Gagal kirim data (${err.code || err.message})`, false));
       },
 
       handleIncomingPacket(data) {
@@ -1627,7 +1703,7 @@
           if (window.game) window.game.recordResult(this.peersMap.get(id));
           if (window.game && window.game.state === 'menu') {
             this.renderRoster();
-          } else if (window.game && (window.game.state === 'racing' || window.game.state === 'paused')) {
+          } else if (window.game && ['racing', 'paused', 'finished'].includes(window.game.state)) {
             window.game.syncRemoteRacers(Array.from(this.peersMap.values()));
           }
         } else if (data.type === 'start_race') {
@@ -1647,7 +1723,7 @@
         const now = Date.now();
         let changed = false;
         this.peersMap.forEach((val, key) => {
-          if (now - val.lastSeen > 15000) {
+          if (now - val.lastSeen > 60000) {
             this.peersMap.delete(key);
             changed = true;
           }
@@ -1871,6 +1947,9 @@
       wrongCount: 0, // 0=Prima, 1=Ban Kempes (-20%), 2=Mesin Berasap (-35%), 3=Mobil Terbakar (-50%), 4+=Mogok Berat (-65%)
       slipTimer: 0,
       totalWrong: 0,
+      bump: new THREE.Vector3(),
+      bumpCooldown: 0,
+      spectateId: null,
 
       // Quiz & Score
       score: 0,
@@ -2509,7 +2588,11 @@
         this.shieldCharges = 0;
         this.wrongCount = 0;
         this.totalWrong = 0;
+        this.bump.set(0, 0, 0);
+        this.bumpCooldown = 0;
         this.slipTimer = 0;
+        this.endSpectate();
+        this.keepAwake(true);
         this.score = 0;
         this.answeredLog = [];
         this.activeCheckpoint = null;
@@ -2562,6 +2645,8 @@
 
       returnToMenu() {
         audio.play('click');
+        this.endSpectate();
+        this.keepAwake(false);
         this.state = 'menu';
         joystick.reset();
         document.body.classList.remove('screen-shake');
@@ -2978,8 +3063,79 @@
           wrongCount: this.wrongCount,
           finished: this.passedFinish,
           finishTime: this.finishTime,
+          beat: Math.floor(Date.now() / 15000),
           ...this.resultFields()
         });
+      },
+
+      // Layar tetap menyala agar koneksi tidak putus saat menunggu pemain lain
+      keepAwake(on) {
+        this.wantAwake = on;
+        try {
+          if (on) {
+            if (!navigator.wakeLock || this._wl) return;
+            navigator.wakeLock.request('screen')
+              .then(l => { this._wl = l; l.addEventListener('release', () => { this._wl = null; }); })
+              .catch(() => {});
+          } else if (this._wl) {
+            this._wl.release();
+            this._wl = null;
+          }
+        } catch (e) {}
+      },
+
+      rewake() {
+        if (this.wantAwake) this.keepAwake(true);
+      },
+
+      progressPct(r) {
+        return r ? Math.min(99, Math.round((r.progressU / 0.96) * 100)) : 0;
+      },
+
+      spectate(id) {
+        if (this.state !== 'finished' || !this.rivals.some(r => r.id === id)) return;
+        audio.play('click');
+        this.spectateId = id;
+        const fm = document.getElementById('finish-modal');
+        fm.classList.add('hidden');
+        fm.classList.remove('flex');
+        document.getElementById('hud-overlay').style.display = 'none';
+        const bar = document.getElementById('spectate-bar');
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+        this.updateSpectateBar();
+      },
+
+      spectateCycle(dir) {
+        const ids = this.boardEntries().map(g => g.id).filter(id => id !== lobby.myId && this.rivals.some(r => r.id === id));
+        if (!ids.length) return;
+        const i = ids.indexOf(this.spectateId);
+        this.spectate(ids[(i + dir + ids.length) % ids.length]);
+      },
+
+      updateSpectateBar() {
+        const r = this.rivals.find(x => x.id === this.spectateId);
+        const el = document.getElementById('spectate-info');
+        if (!r || !el) return;
+        const res = this.results.get(r.id);
+        el.textContent = `${r.name} • ${res || r.finished ? 'sudah FINIS 🏁' : this.progressPct(r) + '%'}`;
+      },
+
+      endSpectate() {
+        this.spectateId = null;
+        const bar = document.getElementById('spectate-bar');
+        if (bar) { bar.classList.add('hidden'); bar.classList.remove('flex'); }
+        const hud = document.getElementById('hud-overlay');
+        if (hud) hud.style.display = '';
+      },
+
+      closeSpectate() {
+        audio.play('click');
+        this.endSpectate();
+        const fm = document.getElementById('finish-modal');
+        fm.classList.remove('hidden');
+        fm.classList.add('flex');
+        this.renderBoard();
       },
 
       resultFields() {
@@ -3040,11 +3196,19 @@
         list.innerHTML = rows.map((r, idx) => {
           const st = RACER_STYLES.find(x => x.id === r.colorId) || RACER_STYLES[0];
           const self = r.id === lobby.myId;
+          const racing = !r.result && (r.isBot || lobby.peersMap.has(r.id));
+          const pct = this.progressPct(this.rivals.find(x => x.id === r.id));
           const detail = r.result
             ? `✔ ${r.result.correct}/${r.result.answered} • ${r.result.finishTime.toFixed(1)}s`
-            : (r.isBot || lobby.peersMap.has(r.id) ? 'Masih balapan…' : 'Keluar');
+            : (racing ? `Masih balapan • ${pct}%` : 'Keluar');
+          const watch = racing && !self ? `
+            <div class="flex items-center gap-2 mt-1.5">
+              <div class="flex-1 h-1.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-amber-500" style="width:${pct}%"></div></div>
+              <button onclick="game.spectate('${r.id}')" class="px-2 py-1 rounded-lg bg-navy text-white text-[10px] font-bold cursor-pointer">👁 Tonton</button>
+            </div>` : '';
           return `
-            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl ${self ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
+            <div class="px-3 py-2 rounded-xl ${self ? 'bg-amber-100 border border-amber-400 font-extrabold text-navy' : 'bg-white border border-slate-200 text-slate-700'} text-xs">
+            <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="font-display font-bold text-sm">${r.result ? '#' + (idx + 1) : '–'}</span>
                 <span class="w-3 h-3 rounded-full shrink-0" style="background:${st.cssBg}"></span>
@@ -3054,7 +3218,7 @@
                 <div class="font-display font-bold text-sm">${r.result ? r.result.score + ' poin' : ''}</div>
                 <div class="text-[10px] text-slate-500">${detail}</div>
               </div>
-            </div>`;
+            </div>${watch}</div>`;
         }).join('');
       },
 
@@ -3079,6 +3243,18 @@
         if (!p.date && TRACK_LEVELS.every(t => p.levels.includes(t.id))) p.date = new Date().toISOString();
         all[key] = p;
         try { localStorage.setItem('kaia_progress', JSON.stringify(all)); } catch (e) {}
+      },
+
+      // Hapus progres level & sertifikat untuk nama pemain ini saja, di HP ini
+      resetProgress() {
+        if (this.state !== 'menu') return;
+        if (!window.confirm(`Reset progres "${lobby.playerName}"?\n\nSemua level kembali ke Level 1 dan sertifikat terkunci lagi. Tidak bisa dibatalkan.`)) return;
+        const all = this.loadProgress();
+        delete all[lobby.playerName.toLowerCase()];
+        try { localStorage.setItem('kaia_progress', JSON.stringify(all)); } catch (e) {}
+        audio.play('click');
+        this.syncLevel();
+        lobby.updateLocalProfile();
       },
 
       showCertificate() {
@@ -3143,7 +3319,10 @@
           <div class="p-4 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
             <!-- Podium Standings -->
             <div class="bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 space-y-2">
-              <div class="text-xs font-extrabold uppercase tracking-wider text-navy">🏆 Peringkat Akhir (jawaban benar + kecepatan)</div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-navy">🏆 Peringkat Akhir (jawaban benar + kecepatan)</div>
+                <button onclick="lobby.forceSync()" title="Sinkronkan ulang jika data pemain lain tidak berubah" class="px-2 py-1 rounded-lg bg-slate-200 text-navy text-[10px] font-bold shrink-0 cursor-pointer">🔄 Sinkron</button>
+              </div>
               <div id="final-board" class="space-y-2"></div>
             </div>
 
@@ -3470,7 +3649,7 @@
             this.speed *= Math.pow(0.18, dt);
             if (Math.abs(this.speed) < 0.15) this.speed = 0;
           }
-          this.speed = Math.max(-12, Math.min(maxSpeed, this.speed));
+          this.speed = Math.max(0, Math.min(maxSpeed, this.speed)); // tidak ada gigi mundur
 
           let turnRate = this.wrongCount >= 1 ? 1.95 : 2.4;
           let steerInput = rawSteer;
@@ -3491,11 +3670,39 @@
 
           // Track boundary containment
           const closest = this.getClosestTrackU(this.pos);
+          const tan = this.trackCurve.getTangentAt(closest.u);
+          const trackAngle = Math.atan2(tan.x, tan.z);
+          const angDiff = Math.atan2(Math.sin(trackAngle - this.heading), Math.cos(trackAngle - this.heading));
+
+          this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
           if (closest.dist > 8.0) {
             const trackPt = this.trackCurve.getPointAt(closest.u);
             const pushBack = trackPt.sub(this.pos).setY(0).normalize();
-            this.pos.addScaledVector(pushBack, (closest.dist - 8.0) * 0.85);
-            this.speed *= 0.88;
+            this.pos.addScaledVector(pushBack, (closest.dist - 8.0) + 0.3);
+            if (this.bumpCooldown <= 0) {
+              // Bumper: moncong terpantul searah lintasan dan mobil terlempar ke depan, bukan menempel di dinding
+              this.bumpCooldown = 0.45;
+              this.heading += angDiff * 0.6;
+              this.speed = Math.max(this.speed * 0.6, throttleInput > 0.05 ? 7 : 3);
+              this.bump.addScaledVector(pushBack, 8);
+              audio.play('bump');
+            }
+          }
+          if (this.bump.lengthSq() > 0.0004) {
+            this.pos.addScaledVector(this.bump, dt);
+            this.bump.multiplyScalar(Math.exp(-7 * dt));
+          } else {
+            this.bump.set(0, 0, 0);
+          }
+
+          // Menghadap arah salah: mobil dipaksa berputar kembali searah lintasan
+          if (Math.abs(angDiff) > 1.9) {
+            this.heading += angDiff * Math.min(1, dt * 4);
+            this.speed = Math.max(this.speed, 4);
+            if (!this.wrongWayAt || performance.now() - this.wrongWayAt > 3000) {
+              this.wrongWayAt = performance.now();
+              this.showBanner('ARAH SALAH!', 'Mobil diputar otomatis agar maju searah lintasan', 'border-red-400');
+            }
           }
 
           // Monotonic Track Progress Tracking
@@ -3591,6 +3798,23 @@
 
           this.updateHUD();
           this.drawMinimap();
+        }
+
+        if (this.state === 'finished') {
+          this.boardTick = (this.boardTick || 0) + dt;
+          if (this.boardTick > 1) {
+            this.boardTick = 0;
+            this.renderBoard();
+            this.updateSpectateBar();
+          }
+          const tr = this.spectateId && this.rivals.find(r => r.id === this.spectateId);
+          if (tr) {
+            const fwd = new THREE.Vector3(Math.sin(tr.heading), 0, Math.cos(tr.heading));
+            const sf = 0.72 + 0.28 * this.kartScale;
+            const want = tr.pos.clone().addScaledVector(fwd, -9.6 * sf).add(new THREE.Vector3(0, 4.7 * sf, 0));
+            this.camera.position.lerp(want, 1 - Math.exp(-dt * 6));
+            this.camera.lookAt(tr.pos.clone().addScaledVector(fwd, 6.5 * sf).add(new THREE.Vector3(0, 1.4 * this.kartScale, 0)));
+          }
         }
 
         this.updateFloatingNameTags();
